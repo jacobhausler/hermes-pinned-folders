@@ -1325,6 +1325,66 @@ if (FULL) {
   if (prevWin) globalThis.window = prevWin; else delete globalThis.window
 }
 
+// ── unpinAndReconcile failure + degenerate-reads contract (est-qt1k1) ──
+// Chosen by the nightly test-ref census (thinnest export: 5 refs of 33), then
+// narrowed by drilling in — the rejecting-pin branch is already pinned at :409
+// (failed + notifyError + one refresh). The edges below had no contract: a host
+// WITHOUT sessions.pin reaching the orchestrator (only its raw throw was pinned,
+// plus the pane's own canUnpin gate), a non-list read burning the WHOLE budget
+// with its gaps counted (the existing :406 witness prunes on a later good read),
+// `reads: 1` (one read, no gap before or after it), an empty refreshed list
+// pruning at zero gaps, and the full-build PATCH failure's re-read count.
+// Mutation witnesses, measured at this head: drop `Array.isArray(rows) &&` and
+// the suite dies with `TypeError: Cannot read properties of null` at the pre-existing
+// :406 witness, before this block runs — so the guard's SHAPE is what this block
+// adds, not its existence; drop the catch and the guidance case rejects at the pane
+// instead of returning 'failed'; drop `if (i)` and every read pays gapMs.
+{
+  const attempt = async (sessionsHost, refreshAt, reads) => {
+    const tr = { refreshes: 0, sleeps: 0, forgot: [], errs: [] }
+    let lay = ops.placeSession(ops.addFolder(normalize(null), null, 'W', 'w'), 's1', 'w')
+    const before = JSON.stringify(lay)
+    const out = await mod.unpinAndReconcile({ id: 's1' }, {
+      sessionsHost,
+      refresh: async () => { tr.refreshes++; return refreshAt(tr.refreshes) },
+      forget: id => { tr.forgot.push(id); lay = ops.forgetSession(lay, id) },
+      notifyError: e => tr.errs.push(e.message),
+      reads, gapMs: 250,
+      sleep: async () => { tr.sleeps++ }
+    })
+    return { tr, out, lay, before }
+  }
+  const rejects = { sessions: { pin: async () => { throw new Error('pin rejected') } } }
+  const acks = { sessions: { pin: async () => {} } }
+  const hasId = () => [{ id: 's1' }]
+  if (!FULL) {
+    let a = await attempt(rejects, hasId, 3)
+    assert(a.out === 'failed', 'catalog failed unpin: a rejecting sessions.pin resolves failed, it never rejects at the caller')
+    assert(a.tr.errs.join() === 'pin rejected', 'catalog failed unpin: the rejection reaches notifyError verbatim')
+    assert(a.tr.refreshes === 1 && a.tr.sleeps === 0 && !a.tr.forgot.length,
+      'catalog failed unpin: exactly one re-read, no pacing gap, no placement drop')
+    a = await attempt({ sessions: {} }, hasId, 3)
+    assert(a.out === 'failed' && /update hermes desktop/i.test(a.tr.errs.join()),
+      'catalog failed unpin: a host without sessions.pin reports the upgrade guidance through notifyError (module-level backstop)')
+    assert(JSON.stringify(a.lay) === a.before, 'catalog failed unpin: layout bytes are untouched when the unpin never happened')
+    a = await attempt(acks, () => null, 3)
+    assert(a.out === 'kept' && a.tr.refreshes === 3 && a.tr.sleeps === 2 && !a.tr.forgot.length,
+      'catalog reconcile: a refresh that never returns an array burns the read budget and keeps placement (Array.isArray guard)')
+    a = await attempt(acks, hasId, 1)
+    assert(a.out === 'kept' && a.tr.refreshes === 1 && a.tr.sleeps === 0,
+      'catalog reconcile: reads=1 spends one read and zero gaps (degenerate budget)')
+    a = await attempt(acks, () => [], 3)
+    assert(a.out === 'pruned' && a.tr.refreshes === 1 && a.tr.forgot.join() === 's1',
+      'catalog reconcile: an empty refreshed list prunes on the first read, no gaps paid')
+  } else {
+    globalThis.window = { hermesDesktop: { api: async () => { throw new Error('patch boom again') } }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
+    const a = await attempt({ sessions: { pin: async () => { throw new Error('full must not double-mutate') } } }, hasId, 3)
+    delete globalThis.window
+    assert(a.out === 'failed' && a.tr.refreshes === 1 && !a.tr.forgot.length && a.tr.errs.join() === 'patch boom again',
+      'full failed unpin: a PATCH rejection reports once, re-reads exactly once and keeps placement')
+  }
+}
+
 // ── filterView path-reveal contract (both builds; est-7t0s2) ──
 // Six clauses of how one query reveals the tree: a folder-name hit with nothing
 // beneath pulls its chain and adds no chats; placement under a name-matching
