@@ -5,6 +5,9 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 
 ## Unreleased
 
+### Tests
+- pin `unpinAndReconcile`'s failure and degenerate-reads contract — the reconcile failure door's shapes get their first systematic pass (the rejecting `host.sessions.pin` branch already had a witness at `tests/ops.test.mjs:409`; these lines add the zero-pacing/no-byte-drop shape around it): a failed unpin pays zero pacing gaps and drops nothing; a host without `sessions.pin` (old Desktop) routes the upgrade guidance through `notifyError` instead of rejecting at the pane; a `refresh()` that never yields an array burns the whole read budget and keeps placement (the `Array.isArray` guard); `reads: 1` spends one read and no gaps; an empty refreshed list prunes on the first read — plus a full-build line proving a rejected backend PATCH fails with exactly one re-read (est-qt1k1 sweep-c) (8 asserts catalog / 1 full, +8/+1 ok → 353/386)
+
 ## [0.1.17] - 2026-11-28
 
 Test-gain + CI-repin release: the shipped bundle is byte-identical to `v0.1.16` (`node scripts/build.mjs` rebuild is byte-identical at this head; `desktop/plugin.js` and `full/plugin.js` unchanged since the `v0.1.16` tag). No behavior change. Gates at this release: suite 345 ok catalog / 385 ok full, 0 failures, `node tests/build.test.mjs` 10 ok, `hermes plugins validate` clean (rc=0), CI `gates` + `pr-compliance` green at the exact head.
