@@ -1547,3 +1547,44 @@ if (FULL) {
   assert(JSON.stringify({ ...shaped, view: 0 }) === JSON.stringify({ ...dirty, view: 0 }),
     'reset moves only .view — folders, placement, order and collapse keys byte-identical')
 }
+
+// ── call-shape and coercion guards (both builds; est-rutuw nightly 11-30) ──
+// The click/collapse/view family is assertion-dense, but every existing caller
+// passes well-shaped input, so the guards that absorb real-event shapes are
+// unpinned: each line below fails ONLY under a mutation that leaves the whole
+// pre-existing suite green. (1) the gesture wrapper's optional-call methods —
+// keyboard/synthetic events carry no preventDefault/stopPropagation;
+// (2) collapseAllItem's `!!empty` and truthiness-tested `filtering` — callers
+// compute both from expressions, not booleans; (3) applyView's `rows || []` —
+// a folder with no rows map yields undefined; (4) the view predicates taking a
+// MISSING view (pre-menu saves) directly, not just a normalized one; (5) the
+// gesture mapper reading modifier truthiness, not identity.
+{
+  const csSeen = []
+  const csRet = handlePinnedRowClick({ shiftKey: true }, { open: i => csSeen.push(i), unpin: () => csSeen.push('unpin') })
+  assert(csRet === 'unpin' && csSeen.join() === 'unpin',
+    'gesture wrapper unpins on a method-less event: preventDefault/stopPropagation are optional calls, never required ones')
+  const csSeen2 = []
+  const csRet2 = handlePinnedRowClick({ ctrlKey: true }, { open: i => csSeen2.push(i), unpin: () => csSeen2.push('unpin') })
+  assert(csRet2 === 'tab' && csSeen2.join() === 'tab',
+    'gesture wrapper tab path on a method-less event: open("tab") and return, no consumption attempted')
+  const csNoop = () => {}
+  const csTruthy = collapseAllItem({ filtering: false, empty: 'yes', collapse: csNoop })
+  assert(csTruthy.disabled === true,
+    'collapse-all coerces truthy non-boolean empty to strict-true disabled (menu reads a boolean, not the caller value)')
+  const csFalsy = collapseAllItem({ filtering: false, empty: 0, collapse: csNoop })
+  assert(csFalsy.disabled === false,
+    'collapse-all coerces falsy non-boolean empty to strict-false disabled')
+  const csFilt = collapseAllItem({ filtering: 'yes', empty: false, collapse: csNoop })
+  assert(csFilt.disabled === true && /clear filters to collapse/i.test(csFilt.label),
+    'collapse-all takes the filtered branch on truthy non-boolean filtering — reason stays in the label')
+  assert(applyView(null, { ...DEFAULT_VIEW, status: 'unread' }, 'p').length === 0
+    && applyView(undefined, DEFAULT_VIEW, 'p').length === 0,
+    'applyView reads a missing row list as empty on both the filtered and the pass-through path')
+  assert(viewFilters(null) === false && viewIsDefault(null) === true
+    && viewFilters(undefined) === false && viewIsDefault(undefined) === true,
+    'view predicates accept a missing view (pre-menu saves) directly, not only a normalized one')
+  assert(pinnedRowClick({}) === 'open' && pinnedRowClick({ shiftKey: 1 }) === 'unpin'
+    && pinnedRowClick({ metaKey: 'x' }) === 'tab' && pinnedRowClick({ altKey: 1, shiftKey: 1 }) === 'open',
+    'gesture mapper reads modifier truthiness, not identity: absent and non-boolean truthy keys map like booleans')
+}
