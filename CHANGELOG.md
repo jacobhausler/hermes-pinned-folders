@@ -5,6 +5,10 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 
 ## Unreleased
 
+## [0.1.18] - 2026-12-02
+
+Test-gain release: the shipped bundle is byte-identical to `v0.1.17` (`node scripts/build.mjs` rebuild is byte-identical at this head; `desktop/plugin.js` and `full/plugin.js` unchanged since the `v0.1.17` tag). No behavior change. Gates at this release: suite 361 ok catalog / 394 ok full, 0 failures, `node tests/build.test.mjs` 10 ok, `node tests/install-local.test.mjs` ok, `hermes plugins validate` clean (rc=0), CI `gates` + `pr-compliance` green at the exact head.
+
 ### Tests
 - pin the call-shape and coercion guards in the click/collapse/view family — the gesture/absorb guards are real code with no contract because every existing caller passes well-shaped input: `handlePinnedRowClick`'s `e.preventDefault?.()`/`stopPropagation?.()` on a method-less (keyboard/synthetic) event, `collapseAllItem`'s `!!empty`/truthy-`filtering` coercion, `applyView`'s `rows || []` on both the filtered and pass-through paths, `viewFilters`/`viewIsDefault` fed a missing (pre-menu-save) view directly, and `pinnedRowClick`'s modifier truthiness vs identity (mutation witnesses measured at this head: the optional-call, `!!`-coercion and identity mutations kill ONLY the new lines — 353/355/360 ok before the throw; the `rows||[]` and `normalizeView` null-guard mutations land red at earlier pre-existing witnesses, so those guards' existence was already load-bearing and these lines add their shapes). 8 asserts, both builds, +8/+8 ok → 361/394 (est-rutuw sweep-c, authored on the 11-30 pass, landed on the 12-01 pass)
 - pin `unpinAndReconcile`'s failure and degenerate-reads contract — the reconcile failure door's shapes get their first systematic pass (the rejecting `host.sessions.pin` branch already had a witness at `tests/ops.test.mjs:409`; these lines add the zero-pacing/no-byte-drop shape around it): a failed unpin pays zero pacing gaps and drops nothing; a host without `sessions.pin` (old Desktop) routes the upgrade guidance through `notifyError` instead of rejecting at the pane; a `refresh()` that never yields an array burns the whole read budget and keeps placement (the `Array.isArray` guard); `reads: 1` spends one read and no gaps; an empty refreshed list prunes on the first read — plus a full-build line proving a rejected backend PATCH fails with exactly one re-read (est-qt1k1 sweep-c) (8 asserts catalog / 1 full, +8/+1 ok → 353/386)
@@ -264,6 +268,7 @@ which uses only the SDK.
 - repo-admin standard: path-scoped CI `gates` check, CONTRIBUTING with the review
   checklist, PR template (#2, @jacobhausler)
 
+[0.1.18]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.18
 [0.1.17]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.17
 [0.1.16]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.16
 [0.1.15]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.15
