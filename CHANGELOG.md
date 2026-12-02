@@ -5,6 +5,9 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 
 ## Unreleased
 
+### Gates
+- CI repin `HERMES_PIN` v0.23.5 → v0.23.6 (`a6d60eda2aa6d0bf59189a79647ca8e35600a141`): nightly drift precheck found the SDK surface **byte-identical** between the two tags (all 25 blobs under `apps/desktop/src/sdk/` match `a428f534..a6d60eda` — zero additions, zero deletions), so this is a floor-forward roll, not a hardening PR. Decisive gate run at the new tag anyway: `node scripts/sdk-contract.mjs <v0.23.6 worktree>` → `sdk-contract: OK (28 imports + 9 host paths resolved at a6d60eda)`, rc=0 — **zero consumed names removed**; the same 28/9 count that passed at v0.23.5 (est-4rvfx)
+
 ## [0.1.18] - 2026-12-02
 
 Test-gain release: the shipped bundle is byte-identical to `v0.1.17` (`node scripts/build.mjs` rebuild is byte-identical at this head; `desktop/plugin.js` and `full/plugin.js` unchanged since the `v0.1.17` tag). No behavior change. Gates at this release: suite 361 ok catalog / 394 ok full, 0 failures, `node tests/build.test.mjs` 10 ok, `node tests/install-local.test.mjs` ok, `hermes plugins validate` clean (rc=0), CI `gates` + `pr-compliance` green at the exact head.
