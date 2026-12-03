@@ -146,6 +146,31 @@ if (FULL) {
   assert(!isFreshUserChat({ source: 'desktop', started_at: sec, parent_session_id: 'p' }, now), 'subagent child does NOT auto-pin')
   assert(!isFreshUserChat({ source: 'desktop', started_at: sec, pinned: true }, now), 'already pinned is left alone')
   assert(!isFreshUserChat({ source: 'desktop', started_at: sec, hidden: 1 }, now), 'hidden (bot) chat does NOT auto-pin')
+
+  // ── isFreshUserChat guard coercions + 10s-slack boundary (IDLE-DRIVE nightly sweep-c, 12-03,
+  // est-atfho). The seven lines above feed only well-formed rows. These pin what the guards
+  // COERCE: the source and parent_session_id gates are truthiness tests (any falsy value passes;
+  // only truthy non-'desktop' sources and truthy parents reject), started_at rides
+  // `(x || 0) * 1000` numeric coercion (missing/null/0/negative → epoch-or-earlier → old; a
+  // numeric string coerces through; a word → NaN → never fresh), and the SEEN_SLACK_MS boundary
+  // is INCLUSIVE at exactly -10s. `|| 0` is outcome-equivalent to plain multiplication (both
+  // reject), so the epoch rejects are pinned by outcome, not by a witness. Shapes merged from
+  // the first attempt's PR #112. Mutation witnesses measured at this head.
+  assert(isFreshUserChat({ started_at: sec - 2 }, now), 'missing source key: falsy source passes the truthiness gate, chat auto-pins')
+  assert(isFreshUserChat({ source: '', started_at: sec - 2 }, now), 'empty-string source is falsy: passes the gate, chat auto-pins')
+  assert(isFreshUserChat({ source: null, started_at: sec - 2 }, now), 'null source is falsy: passes the gate, chat auto-pins')
+  assert(!isFreshUserChat({ source: 'Desktop', started_at: sec - 2 }, now), 'source match is case-strict: Desktop does NOT auto-pin')
+  assert(isFreshUserChat({ source: 'desktop', started_at: sec - 2, parent_session_id: '' }, now), 'empty-string parent_session_id is falsy: not a subagent, chat auto-pins')
+  assert(!isFreshUserChat({ source: 'desktop' }, now), 'missing started_at coerces to epoch 0: old, never auto-pins')
+  assert(!isFreshUserChat({ source: 'desktop', started_at: null }, now), 'null started_at coerces to epoch 0: old, never auto-pins')
+  assert(!isFreshUserChat({ source: 'desktop', started_at: 0 }, now), 'explicit started_at 0 degrades identically to the missing key')
+  assert(!isFreshUserChat({ source: 'desktop', started_at: -5 }, now), 'a negative timestamp reads before epoch: never auto-pins')
+  assert(isFreshUserChat({ source: 'desktop', started_at: String(sec - 2) }, now), 'string-typed epoch seconds coerce through * 1000: fresh chat auto-pins')
+  assert(!isFreshUserChat({ source: 'desktop', started_at: 'soon' }, now), 'non-numeric started_at coerces to NaN: NaN >= is false, never auto-pins')
+  assert(isFreshUserChat({ source: 'desktop', started_at: sec - 10 }, now), 'slack boundary inclusive: born exactly 10s before first-seen is fresh')
+  assert(!isFreshUserChat({ source: 'desktop', started_at: sec - 10.5 }, now), '10.5s before first-seen is past the 10s slack: does NOT auto-pin')
+  assert(isFreshUserChat({ source: 'desktop', started_at: sec + 3600 }, now), 'future started_at (clock skew) passes the >= check: chat auto-pins')
+  assert(!isFreshUserChat(null, now), 'null row hits the !row coercion: false, never throws')
   const fresh = { id: 'new', _lineage_root_id: 'root', source: 'desktop', started_at: sec }
   const until = now + 60_000
   assert(autoPinNext(fresh, now, new Set(), now, until) === 'pin', 'fresh chat requests a pin')
@@ -163,32 +188,6 @@ if (FULL) {
   assert(autoPinNext(null, now, new Set(), until, until) === 'timeout', 'unresolved row reports deadline')
   assert(autoPinNext(fresh, now, new Set(), until, until) === 'timeout', 'failed PATCH reports deadline')
   assert(autoPinNext({ ...fresh, started_at: sec - 3600 }, now, new Set(), now, until) === 'skip', 'old chat judged without pinning')
-
-  // ── isFreshUserChat source coercion + slack boundary (est-atfho, nightly sweep c 12-03) ──
-  // Every witness above spells `source: 'desktop'`; the falsy-source short
-  // circuit, the exact-case comparison, the epoch fallback for an unknown
-  // birth, the INCLUSIVE 10 s slack edge and the empty-string parent clause
-  // are all unpinned. SEEN_SLACK_MS is internal — the boundary is pinned
-  // through the behaviour literal, same style as TOMBSTONE_MS further below.
-  assert(isFreshUserChat({ started_at: sec - 2 }, now) === true,
-    'missing source key reads as the user desktop chat (pre-source payload shape still auto-pins)')
-  assert(isFreshUserChat({ source: '', started_at: sec - 2 }, now) === true,
-    'empty-string source is falsy and skipped by the non-desktop guard — pins like the absent key')
-  assert(isFreshUserChat({ source: 'Desktop', started_at: sec - 2 }, now) === false,
-    'source match is case-sensitive: a capitalized lookalike never rides the auto-pin')
-  assert(isFreshUserChat({ source: 'desktop' }, now) === false,
-    'missing started_at falls back to epoch (born 0) — an unknown birth is never fresh')
-  assert(isFreshUserChat({ source: 'desktop', started_at: 0 }, now) === false,
-    'explicit started_at 0 degrades identically to the missing key')
-  assert(isFreshUserChat({ source: 'desktop', started_at: -5 }, now) === false,
-    'a negative timestamp reads as epoch, not fresh')
-  assert(isFreshUserChat({ source: 'desktop', started_at: (now - 10_000) / 1000 }, now) === true,
-    'slack boundary is inclusive: born exactly now - SEEN_SLACK_MS (10 s) auto-pins')
-  assert(isFreshUserChat({ source: 'desktop', started_at: (now - 10_001) / 1000 }, now) === false,
-    'one millisecond outside the 10 s slack reads stale')
-  assert(isFreshUserChat({ source: 'desktop', started_at: sec - 2, parent_session_id: '' }, now) === true,
-    'empty-string parent_session_id is not a subagent — the row still auto-pins')
-
   // ── full unpin: backend PATCH + core scrub, never a second SDK pin mutation ──
   const patchCalls = []
   const fullLocalStorage = new Map([
