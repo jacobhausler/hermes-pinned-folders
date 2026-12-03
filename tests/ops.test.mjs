@@ -164,6 +164,31 @@ if (FULL) {
   assert(autoPinNext(fresh, now, new Set(), until, until) === 'timeout', 'failed PATCH reports deadline')
   assert(autoPinNext({ ...fresh, started_at: sec - 3600 }, now, new Set(), now, until) === 'skip', 'old chat judged without pinning')
 
+  // ── isFreshUserChat source coercion + slack boundary (est-atfho, nightly sweep c 12-03) ──
+  // Every witness above spells `source: 'desktop'`; the falsy-source short
+  // circuit, the exact-case comparison, the epoch fallback for an unknown
+  // birth, the INCLUSIVE 10 s slack edge and the empty-string parent clause
+  // are all unpinned. SEEN_SLACK_MS is internal — the boundary is pinned
+  // through the behaviour literal, same style as TOMBSTONE_MS further below.
+  assert(isFreshUserChat({ started_at: sec - 2 }, now) === true,
+    'missing source key reads as the user desktop chat (pre-source payload shape still auto-pins)')
+  assert(isFreshUserChat({ source: '', started_at: sec - 2 }, now) === true,
+    'empty-string source is falsy and skipped by the non-desktop guard — pins like the absent key')
+  assert(isFreshUserChat({ source: 'Desktop', started_at: sec - 2 }, now) === false,
+    'source match is case-sensitive: a capitalized lookalike never rides the auto-pin')
+  assert(isFreshUserChat({ source: 'desktop' }, now) === false,
+    'missing started_at falls back to epoch (born 0) — an unknown birth is never fresh')
+  assert(isFreshUserChat({ source: 'desktop', started_at: 0 }, now) === false,
+    'explicit started_at 0 degrades identically to the missing key')
+  assert(isFreshUserChat({ source: 'desktop', started_at: -5 }, now) === false,
+    'a negative timestamp reads as epoch, not fresh')
+  assert(isFreshUserChat({ source: 'desktop', started_at: (now - 10_000) / 1000 }, now) === true,
+    'slack boundary is inclusive: born exactly now - SEEN_SLACK_MS (10 s) auto-pins')
+  assert(isFreshUserChat({ source: 'desktop', started_at: (now - 10_001) / 1000 }, now) === false,
+    'one millisecond outside the 10 s slack reads stale')
+  assert(isFreshUserChat({ source: 'desktop', started_at: sec - 2, parent_session_id: '' }, now) === true,
+    'empty-string parent_session_id is not a subagent — the row still auto-pins')
+
   // ── full unpin: backend PATCH + core scrub, never a second SDK pin mutation ──
   const patchCalls = []
   const fullLocalStorage = new Map([
