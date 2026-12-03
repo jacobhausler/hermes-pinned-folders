@@ -5,6 +5,9 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 
 ## Unreleased
 
+### Docs
+- AGENTS.md Commands: full-build ok-count literal refreshed 394 → 403, measured at main tip `341c54e`: `node tests/ops.test.mjs full` → 403 ok / 0 fail (rc=0); catalog 361 and build.test 10 lines verified correct and untouched (est-vje4x)
+
 ### Gates
 - CI repin `HERMES_PIN` v0.23.5 → v0.23.6 (`a6d60eda2aa6d0bf59189a79647ca8e35600a141`): nightly drift precheck found the SDK surface **byte-identical** between the two tags (all 25 blobs under `apps/desktop/src/sdk/` match `a428f534..a6d60eda` — zero additions, zero deletions), so this is a floor-forward roll, not a hardening PR. Decisive gate run at the new tag anyway: `node scripts/sdk-contract.mjs <v0.23.6 worktree>` → `sdk-contract: OK (28 imports + 9 host paths resolved at a6d60eda)`, rc=0 — **zero consumed names removed**; the same 28/9 count that passed at v0.23.5 (est-4rvfx)
 
