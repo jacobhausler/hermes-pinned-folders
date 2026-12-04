@@ -1632,18 +1632,24 @@ if (FULL) {
 
 // ── core row look: trailing figure + profile chip (both builds) ──
 {
-  const { rowFigures, profileChipOf } = mod
+  const { rowFigures, profileChipOf, parseRowMeta } = mod
   const labels = { ageNow: 'now', ageMin: 'm', ageHour: 'h', ageDay: 'd' }
   const elapsed = ms => ms >= 3600e3 ? { unit: 'hour', value: Math.floor(ms / 3600e3) } : ms >= 60e3 ? { unit: 'minute', value: Math.floor(ms / 60e3) } : { unit: 'second', value: 0 }
-  const fx = { now: 10_000_000, compact: n => (n / 1000).toFixed(1) + 'k', elapsed, labels }
-  const row = { input_tokens: 20000, output_tokens: 3600, last_active: (10_000_000 - 3 * 3600e3) / 1000 }
+  const fx = { now: 1_700_000_000_000, compact: n => (n / 1000).toFixed(1) + 'k', elapsed, labels }
+  const row = { input_tokens: 20000, output_tokens: 3600, last_active: (1_700_000_000_000 - 3 * 3600e3) / 1000 }
   const both = rowFigures(row, ['tokens', 'updated'], fx)
   assert(both.head === '23.6k' && both.tail === ' · 3h', 'row figures: tokens then age, the age is the tail that yields to the kebab')
   const tokensOnly = rowFigures(row, ['tokens'], fx)
   assert(tokensOnly.head === '' && tokensOnly.tail === '23.6k', 'row figures: without the age the last figure is the tail')
-  assert(rowFigures({ ...row, last_active: 9_999.99 }, ['updated'], fx).tail === 'now', 'row figures: under a minute reads now')
+  assert(rowFigures({ ...row, last_active: 1_699_999_999.99 }, ['updated'], fx).tail === 'now', 'row figures: under a minute reads now')
   assert(rowFigures({ input_tokens: 0, output_tokens: 0 }, ['tokens'], fx) === null && rowFigures(row, ['preview'], fx) === null,
     'row figures: nothing switched on (or zero tokens) paints no figure')
+  assert(rowFigures({ input_tokens: 1000, output_tokens: 0 }, ['tokens', 'updated'], fx).tail === '1.0k'
+    && rowFigures({}, ['updated'], fx) === null,
+    'row figures: a row with no timestamp gets no age, never one from epoch 0')
+  assert(parseRowMeta('["tokens","updated","bogus"]', null).join() === 'tokens,updated' && parseRowMeta('{', null).join() === 'preview,updated'
+    && parseRowMeta(null, null).join() === 'preview,updated' && parseRowMeta('["tokens"]', 'simple').join() === 'preview,updated',
+    'row meta: known choices only, core default on unreadable data or in Simple mode')
   assert(profileChipOf('truthset', ['updated'], true).initial === 't' && profileChipOf('truthset', ['profile'], false).key === 'truthset',
     'profile chip: a named profile shows in the all-profiles view or when the Show menu asks for it')
   assert(profileChipOf('default', ['profile'], true) === null && profileChipOf(null, ['profile'], true) === null && profileChipOf('truthset', ['updated'], false) === null,

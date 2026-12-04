@@ -22,8 +22,8 @@ Node 22 or newer. Nothing to install.
 ```sh
 node scripts/build.mjs          # → built desktop/plugin.js
 node tests/build.test.mjs    # strip() parser → 10 "ok" lines, exit 0
-node tests/ops.test.mjs         # catalog build → 361 "ok" lines, exit 0
-node tests/ops.test.mjs full    # full build   → 409 "ok" lines, exit 0
+node tests/ops.test.mjs         # catalog build → 375 "ok" lines, exit 0
+node tests/ops.test.mjs full    # full build   → 423 "ok" lines, exit 0
 node scripts/sdk-contract.mjs /tmp/hermes-agent  # → "sdk-contract: OK (28 imports + 9 host paths resolved at <short-HEAD-of-checkout>)", exit 0; CI checks the checkout out at HERMES_PIN first (see .github/workflows/ci.yml), so the printed ref must equal the pin's
 hermes plugins validate .       # → "Validation passed." (catalog admission; not an SDK-only proof)
 ```
@@ -45,7 +45,7 @@ Read `graphify-out/GRAPH_REPORT.md` for the hubs and communities. `graphify-out/
 
 1. **The catalog build uses only the plugin SDK.** Imports come from `@hermes/plugin-sdk`, `react` and `react/jsx-runtime`. Anything that reaches past the SDK goes inside a `// #full` … `// #end` block: `window.hermesDesktop`, `localStorage`, `document`, or core's own storage keys. `node tests/ops.test.mjs` enforces this ("catalog build stays inside the SDK"). `hermes plugins validate .` does not: it only checks prototype patching, `eval`, dynamic `import()` and script tags.
 2. **No build step and no JSX.** Write `jsx()` / `jsxs()` calls. The app loads the file as-is.
-3. **Logic lives in exported pure functions, and the tests cover them:** `ops`, `normalize`, `normalizeView`, `viewFilters`, `viewIsDefault`, `folderActivity`, `filterView`, `narrowView`, `applyView`, `visibleRows`, `chatsBeneath`, `collapseAllItem`, `orderRows`, `pinnedRowClick`, `handlePinnedRowClick`, `chatMenuItems`, `exportLayout`, `importLayout`, `unpinPinnedRow` and `unpinAndReconcile` (both builds; they take the host so tests can stub `host.sessions.pin`), and in the full build `scrubCorePins` and `isFreshUserChat`. React code stays thin. The test stubs every name the file imports from the SDK, so a new SDK import needs no test change.
+3. **Logic lives in exported pure functions, and the tests cover them:** `ops`, `normalize`, `normalizeView`, `viewFilters`, `viewIsDefault`, `folderActivity`, `filterView`, `narrowView`, `applyView`, `visibleRows`, `chatsBeneath`, `collapseAllItem`, `orderRows`, `pinnedRowClick`, `handlePinnedRowClick`, `chatMenuItems`, `exportLayout`, `importLayout`, `rowFigures`, `profileChipOf`, `parseRowMeta`, `unpinPinnedRow` and `unpinAndReconcile` (both builds; they take the host so tests can stub `host.sessions.pin`), and in the full build `scrubCorePins` and `isFreshUserChat`. React code stays thin. The test stubs every name the file imports from the SDK, so a new SDK import needs no test change.
 4. **Saved layouts never break.** Storage is `ctx.storage` (plugin-scoped). The layout lives at `tree.<connectionId|local>`:
 
    ```js

@@ -53,6 +53,7 @@ import {
   SearchField,
   SessionStatusDot,
   SidebarRowLead,
+  SIDEBAR_TRUNCATED_LEADING,
   Tip,
   // #full
   translateNow,
@@ -861,7 +862,7 @@ const rowStyle = (depth, extra) => ({
   alignItems: 'center',
   gap: 6,
   minHeight: 26, // core SIDEBAR_ROW_MIN_H (1.625rem)
-  paddingLeft: 4 + depth * 14,
+  paddingLeft: 4 + depth * INDENT,
   paddingRight: 2,
   borderRadius: 6,
   cursor: 'pointer',
@@ -883,39 +884,44 @@ const rowStyle = (depth, extra) => ({
 const ARC_CSS = '[data-pinned-folders] [data-pf-arc]{display:none}'
   + '[data-pinned-folders] [data-pf-row]:has([data-pf-lead] :is([class~="bg-(--ui-accent)"],[class~="border-(--ui-accent)"],[class~="border-(--ui-text-tertiary)"]))>[data-pf-arc]{display:block}'
 // #end
-const ROW_SHELL = 'group row-hover relative grid min-h-[1.625rem] grid-cols-[minmax(0,1fr)_auto] items-stretch rounded-md pr-2'
-const ROW_BODY = 'z-0 flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 self-stretch py-0.5 pl-2 pr-2'
-const ROW_LABEL = 'hover-marquee block min-w-0 truncate text-[0.8125rem] leading-[1.35] font-normal text-(--ui-text-secondary) group-hover:text-foreground'
+// Per-level indent of nested folders and chats.
+const INDENT = 14
+const ROW_SHELL = 'group row-hover relative grid select-none min-h-[1.625rem] grid-cols-[minmax(0,1fr)_auto] items-stretch rounded-md pr-2'
+const ROW_BODY = 'z-0 flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 self-stretch py-0.5 pr-2'
+const ROW_LABEL = 'hover-marquee block min-w-0 truncate text-[0.8125rem] font-normal text-(--ui-text-secondary) group-hover:text-foreground ' + SIDEBAR_TRUNCATED_LEADING
 const ROW_FIGURES = 'pointer-events-none whitespace-nowrap text-[0.625rem] leading-none text-(--ui-text-tertiary)'
 const ROW_TAIL = 'session-row-tail inline-block min-w-5 text-right transition-opacity'
 const ROW_KEBAB = 'grid size-5 place-items-center rounded-[4px] bg-transparent text-transparent transition-colors duration-100 hover:bg-(--ui-control-active-background) hover:text-foreground focus-visible:bg-(--ui-control-active-background) focus-visible:text-foreground data-[state=open]:bg-(--ui-control-active-background) data-[state=open]:text-foreground group-hover:text-(--ui-text-tertiary)'
+// Core's ProfileGlyph (components/ui/profile-glyph.tsx), which the SDK does not export.
 const PROFILE_CHIP = 'grid size-4 shrink-0 place-items-center rounded-[3px] text-[0.5rem] font-semibold uppercase leading-none'
 // Core's default for the sidebar's Show menu (store/layout.ts).
 const DEFAULT_ROW_META = ['preview', 'updated']
+const ROW_META = ['cost', 'pr', 'preview', 'profile', 'tokens', 'updated']
+const AGE_KEY = { day: 'ageDay', hour: 'ageHour', minute: 'ageMin' }
 
 // The trailing figure core's row paints: tokens (when the Show menu has them),
 // then the age, joined by an interpunct. `tail` is the part that yields to the
 // kebab on hover. Formatters are injected so this stays pure.
 export function rowFigures(row, meta, { now, compact, elapsed, labels }) {
-  const tokens = (Number(row.input_tokens) || 0) + (Number(row.output_tokens) || 0)
-  const figures = meta.includes('tokens') && tokens > 0 ? [compact(tokens)] : []
-  const showAge = meta.includes('updated')
-  if (!figures.length && !showAge) return null
+  const total = (Number(row.input_tokens) || 0) + (Number(row.output_tokens) || 0)
+  const tokens = meta.includes('tokens') && total > 0 ? compact(total) : null
+  const at = Number(row.last_active || row.started_at)
+  // No timestamp means no age: never paint one from epoch 0.
   let age = null
-  if (showAge) {
-    const { unit, value } = elapsed(now - (Number(row.last_active || row.started_at) || 0) * 1000)
-    age = unit === 'second' ? labels.ageNow : value + labels[{ day: 'ageDay', hour: 'ageHour', minute: 'ageMin' }[unit]]
+  if (meta.includes('updated') && at > 0) {
+    const { unit, value } = elapsed(now - at * 1000)
+    age = unit === 'second' ? labels.ageNow : value + labels[AGE_KEY[unit]]
   }
-  const head = (showAge ? figures : figures.slice(0, -1)).join(' · ')
-  return { head, tail: (head ? ' · ' : '') + (showAge ? age : figures.at(-1)) }
+  if (!age) return tokens ? { head: '', tail: tokens } : null
+  return { head: tokens ?? '', tail: (tokens ? ' · ' : '') + age }
 }
 
 // Named profiles get core's initial chip; the default profile gets none.
 export function profileChipOf(profile, meta, showAll) {
-  const key = String(profile || '').trim() || 'default'
+  const key = profileKey(profile)
   if (key === 'default' || !(showAll || meta.includes('profile'))) return null
-  const initial = [...key].find(ch => /[\p{L}\p{N}]/u.test(ch)) || '?'
-  return { key, initial }
+  // Profile ids start with a letter or digit (PROFILE_ID_ARG_RE).
+  return { key, initial: key[0] }
 }
 
 function armMarquee(e) {
@@ -929,14 +935,25 @@ function armMarquee(e) {
 }
 const disarmMarquee = e => { delete e.currentTarget.dataset.marquee }
 
-// The Show menu's choices. Core keeps them in its own store; the full build
-// reads the persisted copy, the catalog build uses core's default.
+// The sidebar Show menu's choices, as core decodes them (store/layout.ts:
+// listOf(ROW_META), default on anything unreadable). Simple mode pins core's
+// default without touching the stored preference (store/interface-mode.ts).
+export function parseRowMeta(raw, mode) {
+  if (mode === 'simple' || mode === '"simple"') return DEFAULT_ROW_META
+  try {
+    const list = JSON.parse(raw)
+    if (Array.isArray(list)) return list.filter(x => ROW_META.includes(x))
+  } catch {}
+  return DEFAULT_ROW_META
+}
+
+const CORE_ROW_META_KEY = 'hermes.desktop.sidebarRowMeta'
+const CORE_MODE_KEY = 'hermes.desktop.interfaceMode.v1'
+
+// Core's own copy of the Show menu; the catalog build uses core's default.
 function readRowMeta() {
   // #full
-  try {
-    const raw = JSON.parse(window.localStorage.getItem('hermes.desktop.sidebarRowMeta'))
-    if (Array.isArray(raw)) return raw
-  } catch {}
+  return parseRowMeta(window.localStorage.getItem(CORE_ROW_META_KEY), window.localStorage.getItem(CORE_MODE_KEY))
   // #end
   return DEFAULT_ROW_META
 }
@@ -1005,7 +1022,10 @@ export function menuChildren(items, kit) {
   })
 }
 
-function RowMenu({ items, icon = 'ellipsis', label = 'Actions', className, triggerProps }) {
+const MENU_TRIGGER = 'grid size-5 shrink-0 place-items-center rounded-[4px] text-(--ui-text-tertiary) hover:bg-(--ui-control-hover-background) hover:text-foreground'
+
+// `data-session-actions` lets core's row CSS hide the trailing figure while the menu is focused or open.
+function RowMenu({ items, icon = 'ellipsis', label = 'Actions', className = MENU_TRIGGER }) {
   return jsxs(DropdownMenu, {
     children: [
       jsx(DropdownMenuTrigger, {
@@ -1014,9 +1034,8 @@ function RowMenu({ items, icon = 'ellipsis', label = 'Actions', className, trigg
           type: 'button',
           'aria-label': label,
           title: label,
-          ...triggerProps,
-          className: className ?? 'text-(--ui-text-tertiary) hover:bg-(--ui-control-hover-background) hover:text-foreground',
-          style: className ? undefined : { display: 'grid', placeItems: 'center', width: 20, height: 20, borderRadius: 4, flexShrink: 0 },
+          'data-session-actions': '',
+          className,
           onClick: e => e.stopPropagation(),
           children: jsx(Codicon, { name: icon, size: '0.875rem' })
         })
@@ -1159,8 +1178,11 @@ function PinnedPane() {
   const currentProfile = useValue(host.state.profile)
   const viewOpts = normalizeView(tree.view)
   // Core's row strings and Show-menu choices, so chat rows read like Sessions.
-  const rowLabels = useI18n()?.t?.sidebar?.row ?? { ageNow: 'now', ageMin: 'm', ageHour: 'h', ageDay: 'd' }
+  // The rows poll re-renders the pane every few seconds, which keeps ages and
+  // the Show-menu read fresh.
+  const rowLabels = useI18n().t.sidebar.row
   const rowMeta = readRowMeta()
+  const now = Date.now()
   const setView = patch => setTree(t => ops.setView(t, patch))
 
   const folderIds = useMemo(() => new Set(tree.folders.map(f => f.id)), [tree.folders])
@@ -1435,17 +1457,18 @@ function PinnedPane() {
     })
     const active = focused && focused === row.id
     const renaming = editing === 's:' + row.id
-    const figures = rowFigures(row, rowMeta, { now: Date.now(), compact: compactNumber, elapsed: coarseElapsed, labels: rowLabels })
+    const figures = rowFigures(row, rowMeta, { now, compact: compactNumber, elapsed: coarseElapsed, labels: rowLabels })
     const chip = profileChipOf(row.profile, rowMeta, viewOpts.profile === 'all')
     const chipColor = chip && profileColor(chip.key)
     const trailing = [
       chip
         ? jsx(Tip, {
-            label: rowLabels.ownedByProfile ? rowLabels.ownedByProfile(chip.key) : chip.key,
+            label: rowLabels.ownedByProfile(chip.key),
+            // As core: a chip that ends the slot yields to the kebab on hover.
             children: jsx('span', {
               role: 'img',
               'aria-label': chip.key,
-              className: PROFILE_CHIP,
+              className: PROFILE_CHIP + (figures ? '' : ' session-row-tail transition-opacity'),
               style: { backgroundColor: profileColorSoft(chipColor ?? 'var(--ui-text-quaternary)', 22), color: chipColor ?? undefined },
               children: chip.initial
             })
@@ -1466,7 +1489,7 @@ function PinnedPane() {
         ),
         className: ROW_SHELL + (active ? ' bg-(--ui-row-active-background)' : ''),
         'data-pf-row': '',
-        style: { userSelect: 'none', ...(dropAt === 's:' + row.id ? { boxShadow: 'inset 0 2px 0 var(--theme-primary)' } : null) },
+        style: dropAt === 's:' + row.id ? { boxShadow: 'inset 0 2px 0 var(--theme-primary)' } : undefined,
         title: (row.title || row.preview || row.id) + (canUnpin ? '\nShift-click to unpin' : ''),
         onClick: e => !renaming && handlePinnedRowClick(e, { open: intent => openRow(row, intent), unpin }),
         // #full
@@ -1481,7 +1504,7 @@ function PinnedPane() {
           // #end
           jsxs('div', {
             className: ROW_BODY,
-            style: depth ? { paddingLeft: `calc(0.5rem + ${depth * 14}px)` } : undefined,
+            style: { paddingLeft: `calc(0.5rem + ${depth * INDENT}px)` },
             children: [
               jsx(SidebarRowLead, { className: 'overflow-hidden', 'data-pf-lead': '', children: jsx(SessionStatusDot, { storedSessionId: row.id, session: row }) }, 'dot'),
               renaming
@@ -1511,7 +1534,6 @@ function PinnedPane() {
           }, 'body'),
           jsx('div', {
             className: 'flex shrink-0 items-center self-stretch',
-            'data-row-actions': '',
             children: jsxs('div', {
               className: 'relative z-2 flex shrink-0 items-center justify-end gap-1',
               // As core: the trailing cluster owns its clicks, never the row's open.
@@ -1521,8 +1543,7 @@ function PinnedPane() {
                 jsx(RowMenu, {
                   items,
                   icon: 'kebab-vertical',
-                  className: ROW_KEBAB + (trailing.length ? ' absolute right-0' : ''),
-                  triggerProps: { 'data-session-actions': '' }
+                  className: ROW_KEBAB + (trailing.length ? ' absolute right-0' : '')
                 }, 'menu')
               ]
             })
