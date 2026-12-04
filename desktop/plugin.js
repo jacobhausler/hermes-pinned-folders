@@ -728,8 +728,9 @@ export function menuChildren(items, kit) {
 
 const MENU_TRIGGER = 'grid size-5 shrink-0 place-items-center rounded-[4px] text-(--ui-text-tertiary) hover:bg-(--ui-control-hover-background) hover:text-foreground'
 
-// `data-session-actions` lets core's row CSS hide the trailing figure while the menu is focused or open.
-function RowMenu({ items, icon = 'ellipsis', label = 'Actions', className = MENU_TRIGGER }) {
+// `sessionActions` marks a chat row's menu for core's row CSS, which hides the
+// trailing figure while the menu is focused or open.
+function RowMenu({ items, icon = 'ellipsis', label = 'Actions', className = MENU_TRIGGER, sessionActions = false }) {
   return jsxs(DropdownMenu, {
     children: [
       jsx(DropdownMenuTrigger, {
@@ -738,7 +739,7 @@ function RowMenu({ items, icon = 'ellipsis', label = 'Actions', className = MENU
           type: 'button',
           'aria-label': label,
           title: label,
-          'data-session-actions': '',
+          'data-session-actions': sessionActions ? '' : undefined,
           className,
           onClick: e => e.stopPropagation(),
           children: jsx(Codicon, { name: icon, size: '0.875rem' })
@@ -1105,7 +1106,7 @@ function PinnedPane() {
     const trailing = [
       chip
         ? jsx(Tip, {
-            label: rowLabels.ownedByProfile(chip.key),
+            label: typeof rowLabels.ownedByProfile === 'function' ? rowLabels.ownedByProfile(chip.key) : chip.key,
             // As core: a chip that ends the slot yields to the kebab on hover.
             children: jsx('span', {
               role: 'img',
@@ -1166,15 +1167,16 @@ function PinnedPane() {
             className: 'flex shrink-0 items-center self-stretch',
             children: jsxs('div', {
               className: 'relative z-2 flex shrink-0 items-center justify-end gap-1',
-              // As core: the trailing cluster owns its clicks, never the row's open.
-              onClick: e => e.stopPropagation(),
+              // A click on the figure or chip still opens the chat (the kebab stops
+              // its own); a double-click here never starts a rename.
               onDoubleClick: e => e.stopPropagation(),
               children: [
                 ...trailing,
                 jsx(RowMenu, {
                   items,
                   icon: 'kebab-vertical',
-                  className: ROW_KEBAB + (trailing.length ? ' absolute right-0' : '')
+                  className: ROW_KEBAB + (trailing.length ? ' absolute right-0' : ''),
+                  sessionActions: true
                 }, 'menu')
               ]
             })
