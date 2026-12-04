@@ -1325,6 +1325,8 @@ function PinnedPane() {
 
   return jsxs('div', {
     'data-pinned-folders': '',
+    // The Sessions sidebar's own surface (chat/sidebar/index.tsx), not the editor's.
+    className: 'bg-(--ui-sidebar-surface-background) text-foreground',
     style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 },
     children: [
       jsxs(
