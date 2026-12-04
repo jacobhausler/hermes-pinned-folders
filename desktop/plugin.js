@@ -22,6 +22,8 @@ import {
   Button,
   Codicon,
   ColorSwatches,
+  coarseElapsed,
+  compactNumber,
   ConfirmDialog,
   ContextMenu,
   ContextMenuContent,
@@ -43,9 +45,14 @@ import {
   host,
   Input,
   PROFILE_SWATCHES,
+  profileColor,
+  profileColorSoft,
   SearchField,
   SessionStatusDot,
   SidebarRowLead,
+  SIDEBAR_TRUNCATED_LEADING,
+  Tip,
+  useI18n,
   useValue
 } from '@hermes/plugin-sdk'
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -566,8 +573,8 @@ const rowStyle = (depth, extra) => ({
   display: 'flex',
   alignItems: 'center',
   gap: 6,
-  minHeight: 28,
-  paddingLeft: 4 + depth * 14,
+  minHeight: 26, // core SIDEBAR_ROW_MIN_H (1.625rem)
+  paddingLeft: 8 + depth * INDENT, // core's pl-2, as chat rows
   paddingRight: 2,
   borderRadius: 6,
   cursor: 'pointer',
@@ -575,6 +582,87 @@ const rowStyle = (depth, extra) => ({
   userSelect: 'none',
   ...extra
 })
+
+// ── core row look ────────────────────────────────────────────────────────────
+// The SDK exports no session row (NousResearch/hermes-agent#164083), so chat
+// rows spell core's own classes (session-row.tsx, row-geometry.ts, chrome.tsx).
+// Every class already ships in the app's CSS because core uses the same strings.
+// The SDK exposes no live dot state (NousResearch/hermes-agent#152528) and
+// row.is_active is a 300s activity window, so the full build shows core's arc
+// from the dot core itself paints: its running states (working, stalled,
+// background: showsRunningArc in store/session-dot-state.ts) are the only dots
+// with these classes (session-status-dot.tsx). Renamed classes hide the arc.
+// Per-level indent of nested folders and chats.
+const INDENT = 14
+const ROW_SHELL = 'group row-hover relative grid cursor-pointer select-none min-h-[1.625rem] grid-cols-[minmax(0,1fr)_auto] items-stretch rounded-md pr-2'
+const ROW_BODY = 'z-0 flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 self-stretch py-0.5 pr-2'
+const ROW_LABEL = 'hover-marquee block min-w-0 truncate text-[0.8125rem] font-normal text-(--ui-text-secondary) group-hover:text-foreground ' + SIDEBAR_TRUNCATED_LEADING
+const ROW_FIGURES = 'pointer-events-none whitespace-nowrap text-[0.625rem] leading-none text-(--ui-text-tertiary)'
+const ROW_TAIL = 'session-row-tail inline-block min-w-5 text-right transition-opacity'
+const ROW_KEBAB = 'grid size-5 place-items-center rounded-[4px] bg-transparent text-transparent transition-colors duration-100 hover:bg-(--ui-control-active-background) hover:text-foreground focus-visible:bg-(--ui-control-active-background) focus-visible:text-foreground data-[state=open]:bg-(--ui-control-active-background) data-[state=open]:text-foreground group-hover:text-(--ui-text-tertiary)'
+// Core's ProfileGlyph (components/ui/profile-glyph.tsx), which the SDK does not export.
+const PROFILE_CHIP = 'grid size-4 shrink-0 place-items-center rounded-[3px] text-[0.5rem] font-semibold uppercase leading-none'
+// Core's default for the sidebar's Show menu (store/layout.ts).
+const DEFAULT_ROW_META = ['preview', 'updated']
+const ROW_META = ['cost', 'pr', 'preview', 'profile', 'tokens', 'updated']
+// coarseElapsed's whole unit set is day | hour | minute | second (core lib/time.ts
+// ElapsedUnit); it clamps a negative delta to 0, which reads as `ageNow`.
+const AGE_KEY = { day: 'ageDay', hour: 'ageHour', minute: 'ageMin' }
+// English row strings for a Desktop whose bundle predates sidebar.row.
+const ROW_LABELS_FALLBACK = { ageNow: 'now', ageMin: 'm', ageHour: 'h', ageDay: 'd', ownedByProfile: key => key }
+
+// The trailing figure core's row paints: tokens (when the Show menu has them),
+// then the age, joined by an interpunct. `tail` is the part that yields to the
+// kebab on hover. Formatters are injected so this stays pure.
+export function rowFigures(row, meta, { now, compact, elapsed, labels }) {
+  const total = (Number(row.input_tokens) || 0) + (Number(row.output_tokens) || 0)
+  const tokens = meta.includes('tokens') && total > 0 ? compact(total) : null
+  const at = Number(row.last_active || row.started_at)
+  // No timestamp means no age: never paint one from epoch 0.
+  let age = null
+  if (meta.includes('updated') && at > 0) {
+    const { unit, value } = elapsed(now - at * 1000)
+    age = unit === 'second' ? labels.ageNow : value + labels[AGE_KEY[unit]]
+  }
+  if (!age) return tokens ? { head: '', tail: tokens } : null
+  return { head: tokens ?? '', tail: (tokens ? ' · ' : '') + age }
+}
+
+// Named profiles get core's initial chip; the default profile gets none.
+export function profileChipOf(profile, meta, showAll) {
+  const key = profileKey(profile)
+  if (key === 'default' || !(showAll || meta.includes('profile'))) return null
+  // Profile ids start with a letter or digit (PROFILE_ID_ARG_RE).
+  return { key, initial: key[0] }
+}
+
+function armMarquee(e) {
+  const el = e.currentTarget
+  const distance = el.scrollWidth - el.clientWidth
+  if (distance > 2) {
+    el.style.setProperty('--marquee-d', distance + 'px')
+    el.style.setProperty('--marquee-t', Math.max(1, distance / 80 / 0.65) + 's')
+    el.dataset.marquee = 'true'
+  }
+}
+const disarmMarquee = e => { delete e.currentTarget.dataset.marquee }
+
+// The sidebar Show menu's choices, as core decodes them (store/layout.ts:
+// listOf(ROW_META), default on anything unreadable). Simple mode pins core's
+// default without touching the stored preference (store/interface-mode.ts).
+export function parseRowMeta(raw, mode) {
+  if (mode === 'simple' || mode === '"simple"') return DEFAULT_ROW_META
+  try {
+    const list = JSON.parse(raw)
+    if (Array.isArray(list)) return list.filter(x => ROW_META.includes(x))
+  } catch {}
+  return DEFAULT_ROW_META
+}
+
+// Core's own copy of the Show menu; the catalog build uses core's default.
+function readRowMeta() {
+  return DEFAULT_ROW_META
+}
 
 const dropStyle = on => (on ? { boxShadow: 'inset 0 0 0 1px var(--theme-primary)' } : null)
 
@@ -640,7 +728,11 @@ export function menuChildren(items, kit) {
   })
 }
 
-function RowMenu({ items, icon = 'ellipsis', label = 'Actions' }) {
+const MENU_TRIGGER = 'grid size-5 shrink-0 place-items-center rounded-[4px] text-(--ui-text-tertiary) hover:bg-(--ui-control-hover-background) hover:text-foreground'
+
+// `sessionActions` marks a chat row's menu for core's row CSS, which hides the
+// trailing figure while the menu is focused or open.
+function RowMenu({ items, icon = 'ellipsis', label = 'Actions', className = MENU_TRIGGER, sessionActions = false }) {
   return jsxs(DropdownMenu, {
     children: [
       jsx(DropdownMenuTrigger, {
@@ -649,8 +741,8 @@ function RowMenu({ items, icon = 'ellipsis', label = 'Actions' }) {
           type: 'button',
           'aria-label': label,
           title: label,
-          className: 'text-(--ui-text-tertiary) hover:bg-(--ui-control-hover-background) hover:text-foreground',
-          style: { display: 'grid', placeItems: 'center', width: 20, height: 20, borderRadius: 4, flexShrink: 0 },
+          'data-session-actions': sessionActions ? '' : undefined,
+          className,
           onClick: e => e.stopPropagation(),
           children: jsx(Codicon, { name: icon, size: '0.875rem' })
         })
@@ -783,6 +875,12 @@ function PinnedPane() {
 
   const currentProfile = useValue(host.state.profile)
   const viewOpts = normalizeView(tree.view)
+  // Core's row strings and Show-menu choices, so chat rows read like Sessions.
+  // The rows poll re-renders the pane every few seconds, which keeps ages and
+  // the Show-menu read fresh.
+  const rowLabels = { ...ROW_LABELS_FALLBACK, ...useI18n()?.t?.sidebar?.row }
+  const rowMeta = readRowMeta()
+  const now = Date.now()
   const setView = patch => setTree(t => ops.setView(t, patch))
 
   const folderIds = useMemo(() => new Set(tree.folders.map(f => f.id)), [tree.folders])
@@ -1004,6 +1102,27 @@ function PinnedPane() {
     })
     const active = focused && focused === row.id
     const renaming = editing === 's:' + row.id
+    const figures = rowFigures(row, rowMeta, { now, compact: compactNumber, elapsed: coarseElapsed, labels: rowLabels })
+    const chip = profileChipOf(row.profile, rowMeta, viewOpts.profile === 'all')
+    const chipColor = chip && profileColor(chip.key)
+    const trailing = [
+      chip
+        ? jsx(Tip, {
+            label: typeof rowLabels.ownedByProfile === 'function' ? rowLabels.ownedByProfile(chip.key) : chip.key,
+            // As core: a chip that ends the slot yields to the kebab on hover.
+            children: jsx('span', {
+              role: 'img',
+              'aria-label': chip.key,
+              className: PROFILE_CHIP + (figures ? '' : ' session-row-tail transition-opacity'),
+              style: { backgroundColor: profileColorSoft(chipColor ?? 'var(--ui-text-quaternary)', 22), color: chipColor ?? undefined },
+              children: chip.initial
+            })
+          }, 'profile')
+        : null,
+      figures
+        ? jsxs('span', { className: ROW_FIGURES, children: [figures.head, jsx('span', { className: ROW_TAIL, children: figures.tail }, 'tail')] }, 'figures')
+        : null
+    ].filter(Boolean)
     const el = jsxs(
       'div',
       {
@@ -1013,35 +1132,61 @@ function PinnedPane() {
           d => d.kind === 'session' && d.id !== row.id,
           d => setTree(t => ops.placeSession(t, d.id, fid, row.id))
         ),
-        className: 'hover:bg-(--ui-control-hover-background)',
-        style: rowStyle(depth, {
-          ...(active ? { background: 'var(--ui-row-active-background)' } : null),
-          ...(dropAt === 's:' + row.id ? { boxShadow: 'inset 0 2px 0 var(--theme-primary)' } : null)
-        }),
-        title: (row.title || row.preview || row.id) + (canUnpin ? '\nShift-click to unpin' : ''),
+        className: ROW_SHELL + (active ? ' bg-(--ui-row-active-background)' : ''),
+        'data-pf-row': '',
+        style: dropAt === 's:' + row.id ? { boxShadow: 'inset 0 2px 0 var(--theme-primary)' } : undefined,
         onClick: e => !renaming && handlePinnedRowClick(e, { open: intent => openRow(row, intent), unpin }),
         children: [
-          jsx(SidebarRowLead, { children: jsx(SessionStatusDot, { storedSessionId: row.id, session: row }) }, 'dot'),
-          renaming
-            ? jsx(
-                NameInput,
-                {
-                  initial: row.title || '',
-                  onDone: value => {
-                    setEditing(null)
-                  }
-                },
-                'edit'
-              )
-            : jsx(
-                'span',
-                {
-                  style: { flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
-                  children: row.title || row.preview || 'Untitled'
-                },
-                'title'
-              ),
-          jsx(RowMenu, { items }, 'menu')
+          jsxs('div', {
+            className: ROW_BODY,
+            // On the body, not the shell, so it never stacks on the chip's Tip.
+            title: (row.title || row.preview || row.id) + (canUnpin ? '\nShift-click to unpin' : ''),
+            style: { paddingLeft: `calc(0.5rem + ${depth * INDENT}px)` },
+            children: [
+              // SidebarRowLead spreads its rest props onto its span (core chrome.tsx), so
+              // data-pf-lead reaches the DOM for ARC_CSS.
+              jsx(SidebarRowLead, { className: 'overflow-hidden', 'data-pf-lead': '', children: jsx(SessionStatusDot, { storedSessionId: row.id, session: row }) }, 'dot'),
+              renaming
+                ? jsx(
+                    NameInput,
+                    {
+                      initial: row.title || '',
+                      onDone: value => {
+                        setEditing(null)
+                      }
+                    },
+                    'edit'
+                  )
+                : jsx('span', {
+                    className: 'min-w-0 flex-1 self-center',
+                    children: jsx('span', {
+                      className: ROW_LABEL,
+                      onPointerEnter: armMarquee,
+                      onPointerLeave: disarmMarquee,
+                      children: jsx('span', { className: 'hover-marquee-inner', children: row.title || row.preview || 'Untitled' })
+                    })
+                  }, 'title')
+            ]
+          }, 'body'),
+          jsx('div', {
+            className: 'flex shrink-0 items-center self-stretch',
+            children: jsxs('div', {
+              className: 'relative z-2 flex shrink-0 items-center justify-end gap-1',
+              // As core: the hover-only kebab sits over the slot's tail, so a click
+              // there opens the menu; a click on the rest still opens the chat.
+              // A double-click here never starts a rename.
+              onDoubleClick: e => e.stopPropagation(),
+              children: [
+                ...trailing,
+                jsx(RowMenu, {
+                  items,
+                  icon: 'kebab-vertical',
+                  className: ROW_KEBAB + (trailing.length ? ' absolute right-0' : ''),
+                  sessionActions: true
+                }, 'menu')
+              ]
+            })
+          }, 'actions')
         ]
       }
     )
@@ -1216,6 +1361,8 @@ function PinnedPane() {
 
   return jsxs('div', {
     'data-pinned-folders': '',
+    // The Sessions sidebar's own surface (chat/sidebar/index.tsx), not the editor's.
+    className: 'bg-(--ui-sidebar-surface-background) text-foreground',
     style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 },
     children: [
       jsxs(
