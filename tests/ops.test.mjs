@@ -1629,3 +1629,23 @@ if (FULL) {
     && pinnedRowClick({ metaKey: 'x' }) === 'tab' && pinnedRowClick({ altKey: 1, shiftKey: 1 }) === 'open',
     'gesture mapper reads modifier truthiness, not identity: absent and non-boolean truthy keys map like booleans')
 }
+
+// ── core row look: trailing figure + profile chip (both builds) ──
+{
+  const { rowFigures, profileChipOf } = mod
+  const labels = { ageNow: 'now', ageMin: 'm', ageHour: 'h', ageDay: 'd' }
+  const elapsed = ms => ms >= 3600e3 ? { unit: 'hour', value: Math.floor(ms / 3600e3) } : ms >= 60e3 ? { unit: 'minute', value: Math.floor(ms / 60e3) } : { unit: 'second', value: 0 }
+  const fx = { now: 10_000_000, compact: n => (n / 1000).toFixed(1) + 'k', elapsed, labels }
+  const row = { input_tokens: 20000, output_tokens: 3600, last_active: (10_000_000 - 3 * 3600e3) / 1000 }
+  const both = rowFigures(row, ['tokens', 'updated'], fx)
+  assert(both.head === '23.6k' && both.tail === ' · 3h', 'row figures: tokens then age, the age is the tail that yields to the kebab')
+  const tokensOnly = rowFigures(row, ['tokens'], fx)
+  assert(tokensOnly.head === '' && tokensOnly.tail === '23.6k', 'row figures: without the age the last figure is the tail')
+  assert(rowFigures({ ...row, last_active: 9_999.99 }, ['updated'], fx).tail === 'now', 'row figures: under a minute reads now')
+  assert(rowFigures({ input_tokens: 0, output_tokens: 0 }, ['tokens'], fx) === null && rowFigures(row, ['preview'], fx) === null,
+    'row figures: nothing switched on (or zero tokens) paints no figure')
+  assert(profileChipOf('truthset', ['updated'], true).initial === 't' && profileChipOf('truthset', ['profile'], false).key === 'truthset',
+    'profile chip: a named profile shows in the all-profiles view or when the Show menu asks for it')
+  assert(profileChipOf('default', ['profile'], true) === null && profileChipOf(null, ['profile'], true) === null && profileChipOf('truthset', ['updated'], false) === null,
+    'profile chip: never for the default profile, and only when asked for outside the all-profiles view')
+}

@@ -5,6 +5,9 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 
 ## Unreleased
 
+### Changed
+- Chat rows in the Pinned tab use core's sidebar row look: core's row geometry and 0.8125rem title, hover and selected bands, the hover-marquee title, the profile chip (named profiles, in the All-profiles view or when the sidebar's Show menu has Profile), and the `tokens · age` figure that yields to a hover-only kebab. The full build follows the sidebar's Show menu (`hermes.desktop.sidebarRowMeta`); the catalog build uses core's default (age). Folder rows take core's 26px height. The SDK exports no session row yet (NousResearch/hermes-agent#164083), and the running arc stays out until a live dot state is exposed (NousResearch/hermes-agent#152528).
+
 ### Docs
 - AGENTS.md Commands: full-build ok-count literal refreshed 394 → 403, measured at main tip `341c54e`: `node tests/ops.test.mjs full` → 403 ok / 0 fail (rc=0); catalog 361 and build.test 10 lines verified correct and untouched (est-vje4x)
 
