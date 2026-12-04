@@ -24,7 +24,7 @@ node scripts/build.mjs          # → built desktop/plugin.js
 node tests/build.test.mjs    # strip() parser → 10 "ok" lines, exit 0
 node tests/ops.test.mjs         # catalog build → 375 "ok" lines, exit 0
 node tests/ops.test.mjs full    # full build   → 423 "ok" lines, exit 0
-node scripts/sdk-contract.mjs /tmp/hermes-agent  # → "sdk-contract: OK (28 imports + 9 host paths resolved at <short-HEAD-of-checkout>)", exit 0; CI checks the checkout out at HERMES_PIN first (see .github/workflows/ci.yml), so the printed ref must equal the pin's
+node scripts/sdk-contract.mjs /tmp/hermes-agent  # → "sdk-contract: OK (35 imports + 9 host paths resolved at <short-HEAD-of-checkout>)", exit 0; CI checks the checkout out at HERMES_PIN first (see .github/workflows/ci.yml), so the printed ref must equal the pin's
 hermes plugins validate .       # → "Validation passed." (catalog admission; not an SDK-only proof)
 ```
 

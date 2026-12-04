@@ -862,7 +862,7 @@ const rowStyle = (depth, extra) => ({
   alignItems: 'center',
   gap: 6,
   minHeight: 26, // core SIDEBAR_ROW_MIN_H (1.625rem)
-  paddingLeft: 4 + depth * INDENT,
+  paddingLeft: 8 + depth * INDENT, // core's pl-2, as chat rows
   paddingRight: 2,
   borderRadius: 6,
   cursor: 'pointer',
@@ -898,6 +898,8 @@ const PROFILE_CHIP = 'grid size-4 shrink-0 place-items-center rounded-[3px] text
 const DEFAULT_ROW_META = ['preview', 'updated']
 const ROW_META = ['cost', 'pr', 'preview', 'profile', 'tokens', 'updated']
 const AGE_KEY = { day: 'ageDay', hour: 'ageHour', minute: 'ageMin' }
+// English row strings for a Desktop whose bundle predates sidebar.row.
+const ROW_LABELS_FALLBACK = { ageNow: 'now', ageMin: 'm', ageHour: 'h', ageDay: 'd', ownedByProfile: key => key }
 
 // The trailing figure core's row paints: tokens (when the Show menu has them),
 // then the age, joined by an interpunct. `tail` is the part that yields to the
@@ -947,8 +949,10 @@ export function parseRowMeta(raw, mode) {
   return DEFAULT_ROW_META
 }
 
+// #full
 const CORE_ROW_META_KEY = 'hermes.desktop.sidebarRowMeta'
 const CORE_MODE_KEY = 'hermes.desktop.interfaceMode.v1'
+// #end
 
 // Core's own copy of the Show menu; the catalog build uses core's default.
 function readRowMeta() {
@@ -1180,7 +1184,7 @@ function PinnedPane() {
   // Core's row strings and Show-menu choices, so chat rows read like Sessions.
   // The rows poll re-renders the pane every few seconds, which keeps ages and
   // the Show-menu read fresh.
-  const rowLabels = useI18n().t.sidebar.row
+  const rowLabels = { ...ROW_LABELS_FALLBACK, ...useI18n()?.t?.sidebar?.row }
   const rowMeta = readRowMeta()
   const now = Date.now()
   const setView = patch => setTree(t => ops.setView(t, patch))
@@ -1538,6 +1542,7 @@ function PinnedPane() {
               className: 'relative z-2 flex shrink-0 items-center justify-end gap-1',
               // As core: the trailing cluster owns its clicks, never the row's open.
               onClick: e => e.stopPropagation(),
+              onDoubleClick: e => e.stopPropagation(),
               children: [
                 ...trailing,
                 jsx(RowMenu, {
