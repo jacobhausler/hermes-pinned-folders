@@ -594,7 +594,7 @@ const rowStyle = (depth, extra) => ({
 // with these classes (session-status-dot.tsx). Renamed classes hide the arc.
 // Per-level indent of nested folders and chats.
 const INDENT = 14
-const ROW_SHELL = 'group row-hover relative grid select-none min-h-[1.625rem] grid-cols-[minmax(0,1fr)_auto] items-stretch rounded-md pr-2'
+const ROW_SHELL = 'group row-hover relative grid cursor-pointer select-none min-h-[1.625rem] grid-cols-[minmax(0,1fr)_auto] items-stretch rounded-md pr-2'
 const ROW_BODY = 'z-0 flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 self-stretch py-0.5 pr-2'
 const ROW_LABEL = 'hover-marquee block min-w-0 truncate text-[0.8125rem] font-normal text-(--ui-text-secondary) group-hover:text-foreground ' + SIDEBAR_TRUNCATED_LEADING
 const ROW_FIGURES = 'pointer-events-none whitespace-nowrap text-[0.625rem] leading-none text-(--ui-text-tertiary)'
@@ -605,6 +605,8 @@ const PROFILE_CHIP = 'grid size-4 shrink-0 place-items-center rounded-[3px] text
 // Core's default for the sidebar's Show menu (store/layout.ts).
 const DEFAULT_ROW_META = ['preview', 'updated']
 const ROW_META = ['cost', 'pr', 'preview', 'profile', 'tokens', 'updated']
+// coarseElapsed's whole unit set is day | hour | minute | second (core lib/time.ts
+// ElapsedUnit); it clamps a negative delta to 0, which reads as `ageNow`.
 const AGE_KEY = { day: 'ageDay', hour: 'ageHour', minute: 'ageMin' }
 // English row strings for a Desktop whose bundle predates sidebar.row.
 const ROW_LABELS_FALLBACK = { ageNow: 'now', ageMin: 'm', ageHour: 'h', ageDay: 'd', ownedByProfile: key => key }
@@ -1140,6 +1142,8 @@ function PinnedPane() {
             className: ROW_BODY,
             style: { paddingLeft: `calc(0.5rem + ${depth * INDENT}px)` },
             children: [
+              // SidebarRowLead spreads its rest props onto its span (core chrome.tsx), so
+              // data-pf-lead reaches the DOM for ARC_CSS.
               jsx(SidebarRowLead, { className: 'overflow-hidden', 'data-pf-lead': '', children: jsx(SessionStatusDot, { storedSessionId: row.id, session: row }) }, 'dot'),
               renaming
                 ? jsx(
@@ -1167,8 +1171,9 @@ function PinnedPane() {
             className: 'flex shrink-0 items-center self-stretch',
             children: jsxs('div', {
               className: 'relative z-2 flex shrink-0 items-center justify-end gap-1',
-              // A click on the figure or chip still opens the chat (the kebab stops
-              // its own); a double-click here never starts a rename.
+              // As core: the hover-only kebab sits over the slot's tail, so a click
+              // there opens the menu; a click on the rest still opens the chat.
+              // A double-click here never starts a rename.
               onDoubleClick: e => e.stopPropagation(),
               children: [
                 ...trailing,

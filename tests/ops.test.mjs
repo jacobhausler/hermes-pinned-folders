@@ -1644,6 +1644,9 @@ if (FULL) {
   assert(rowFigures({ ...row, last_active: 1_699_999_999.99 }, ['updated'], fx).tail === 'now', 'row figures: under a minute reads now')
   assert(rowFigures({ input_tokens: 0, output_tokens: 0 }, ['tokens'], fx) === null && rowFigures(row, ['preview'], fx) === null,
     'row figures: nothing switched on (or zero tokens) paints no figure')
+  const days = { ...fx, elapsed: ms => ({ unit: 'day', value: Math.floor(ms / 86400e3) }) }
+  assert(rowFigures({ last_active: (fx.now - 21 * 86400e3) / 1000 }, ['updated'], days).tail === '21d',
+    'row figures: a chat idle for weeks reads in days, as core (coarseElapsed tops out at day)')
   assert(rowFigures({ input_tokens: 1000, output_tokens: 0 }, ['tokens', 'updated'], fx).tail === '1.0k'
     && rowFigures({}, ['updated'], fx) === null,
     'row figures: a row with no timestamp gets no age, never one from epoch 0')
