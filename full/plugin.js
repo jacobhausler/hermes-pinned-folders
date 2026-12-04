@@ -552,18 +552,34 @@ function pingCoreSessions() {
 // The same PATCH core's own row menu sends (api/sessions.ts): title, pinned,
 // unread, archived. The owning profile travels in the body so the write lands
 // in that profile's state.db.
-async function patchSession(row, body) {
+// Fenced write, as core's mutateSessionHttp (api/sessions.ts): read the session's
+// mutation snapshot, then PATCH with request_id + expected_revision (+ generation).
+// A backend without the snapshot route (pre-fence) takes the bare PATCH.
+async function fencedPatch(row, body) {
   const bridge = window.hermesDesktop
   if (!bridge?.api) throw new Error('This Desktop build has no API bridge')
   const connectionId = host.activeConnectionId?.() || null
   const profile = row.profile || null
-  await bridge.api({
-    ...(connectionId ? { connectionId } : {}),
-    ...(profile ? { profile } : {}),
-    path: '/api/sessions/' + encodeURIComponent(row.id),
-    method: 'PATCH',
-    body: { ...body, ...(profile ? { profile } : {}) }
-  })
+  const scope = { ...(connectionId ? { connectionId } : {}), ...(profile ? { profile } : {}) }
+  const path = '/api/sessions/' + encodeURIComponent(row.id)
+  let identity = {}
+  try {
+    const snap = await bridge.api({ ...scope, path: path + '/mutation-snapshot' + (profile ? '?profile=' + encodeURIComponent(profile) : '') })
+    if (!snap?.exists || !Number.isSafeInteger(snap.runtime_revision)) throw new Error('Session mutation snapshot unavailable; refresh before trying again')
+    identity = {
+      request_id: crypto.randomUUID(),
+      expected_revision: snap.runtime_revision,
+      ...(Number.isSafeInteger(snap.runtime_generation) ? { expected_generation: snap.runtime_generation } : {})
+    }
+  } catch (err) {
+    // Only core's isUnroutedRestPath verdict (no snapshot route at all) may skip the fence.
+    if (!/no such api endpoint|endpoint is likely missing|404:.*headless backend/i.test(String(err?.message ?? err))) throw err
+  }
+  await bridge.api({ ...scope, path, method: 'PATCH', body: { ...body, ...identity, ...(profile ? { profile } : {}) } })
+}
+
+async function patchSession(row, body) {
+  await fencedPatch(row, body)
   pingCoreSessions()
 }
 
@@ -679,17 +695,7 @@ export function markJudged(ids) {
 }
 
 async function pinRow(row) {
-  const bridge = window.hermesDesktop
-  if (!bridge?.api) throw new Error('This Desktop build has no API bridge')
-  const connectionId = host.activeConnectionId?.() || null
-  const profile = row.profile || null
-  await bridge.api({
-    ...(connectionId ? { connectionId } : {}),
-    ...(profile ? { profile } : {}),
-    path: '/api/sessions/' + encodeURIComponent(row.id),
-    method: 'PATCH',
-    body: { pinned: true, ...(profile ? { profile } : {}) }
-  })
+  await fencedPatch(row, { pinned: true })
   pinIdsOf(row).forEach(id => tombstones.delete(id))
   pingCoreSessions() // core's pin-sync adopts server pins it hasn't seen
 }

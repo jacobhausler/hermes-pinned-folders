@@ -7,6 +7,10 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+// Answer the fenced-write snapshot read like the backend; pass every other call through.
+const fenced = api => async opts => String(opts?.path || '').includes('/mutation-snapshot')
+  ? { session_id: 'x', exists: true, runtime_revision: 1, runtime_generation: 0 }
+  : api(opts)
 const FULL = process.argv[2] === 'full'
 const target = new URL(FULL ? '../full/plugin.js' : '../desktop/plugin.js', import.meta.url)
 const src = readFileSync(target, 'utf8')
@@ -195,7 +199,7 @@ if (FULL) {
     ['hermes.desktop.pinnedSessions.remote.https%3A%2F%2Fdesk', JSON.stringify(['s1'])]
   ])
   globalThis.window = {
-    hermesDesktop: { api: async opts => { patchCalls.push(opts) } },
+    hermesDesktop: { api: fenced(async opts => { patchCalls.push(opts) }) },
     localStorage: {
       get length() { return fullLocalStorage.size },
       key: i => [...fullLocalStorage.keys()][i],
@@ -208,14 +212,16 @@ if (FULL) {
   delete globalThis.window
   assert(patchCalls.length === 1 && patchCalls[0].path === '/api/sessions/s1' && patchCalls[0].method === 'PATCH' && patchCalls[0].body.pinned === false && patchCalls[0].profile === 'p1',
     'full unpin sends the backend PATCH (pinned:false, owning profile)')
+  assert(typeof patchCalls[0].body.request_id === 'string' && patchCalls[0].body.expected_revision === 1 && patchCalls[0].body.expected_generation === 0,
+    'full PATCH carries the fenced-write identity from the mutation snapshot')
   assert(sdkPinCalls === 0, 'full unpin does NOT also call host.sessions.pin (no double mutation)')
   assert(fullLocalStorage.get('hermes.desktop.pinnedSessions') === '["keep"]' && !fullLocalStorage.get('hermes.desktop.pinnedSessions.remote.https%3A%2F%2Fdesk')?.includes('s1'),
     'full unpin scrubs the row from core pin caches (local + remote scope)')
-  globalThis.window = { hermesDesktop: { api: async () => {} }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
+  globalThis.window = { hermesDesktop: { api: fenced(async () => {}) }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
   const forgot = []
   const fullOut = await mod.unpinAndReconcile({ id: 's1', profile: 'p1' }, { refresh: async () => [{ id: 's1' }], forget: id => forgot.push(id), notifyError: () => {} })
   assert(fullOut === 'pruned' && forgot.join() === 's1', 'full unpin: awaited backend PATCH is the ack -> placement forgotten at once')
-  globalThis.window.hermesDesktop.api = async () => { throw new Error('patch boom') }
+  globalThis.window.hermesDesktop.api = fenced(async () => { throw new Error('patch boom') })
   const fullErrs = [], fullForgot = []
   const fullFail = await mod.unpinAndReconcile({ id: 's2', profile: 'p1' }, { refresh: async () => null, forget: id => fullForgot.push(id), notifyError: e => fullErrs.push(e.message) })
   delete globalThis.window
@@ -229,7 +235,7 @@ if (FULL) {
   const tombPatchCalls = []
   const tombStorage = new Map([['hermes.desktop.pinnedSessions', JSON.stringify(['t1', 'troot', 'keep'])]])
   globalThis.window = {
-    hermesDesktop: { api: async opts => { tombPatchCalls.push(opts) } },
+    hermesDesktop: { api: fenced(async opts => { tombPatchCalls.push(opts) }) },
     localStorage: {
       get length() { return tombStorage.size },
       key: i => [...tombStorage.keys()][i],
@@ -256,7 +262,7 @@ if (FULL) {
   {
     const at = 1_700_000_000_000
     const prevWin = globalThis.window, prevNow = Date.now
-    globalThis.window = { hermesDesktop: { api: async opts => { tombPatchCalls.push(opts) } }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
+    globalThis.window = { hermesDesktop: { api: fenced(async opts => { tombPatchCalls.push(opts) }) }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
     Date.now = () => at
     try {
       await mod.unpinPinnedRow({ id: 't2' }, { sessions: { pin: () => { throw new Error('t2 must not use the SDK pin verb') } } })
@@ -281,7 +287,7 @@ if (FULL) {
     const tA = 1_700_000_100_000, tB = 1_700_000_130_000 // a's unpin is 30 s older than b's
     const prevWin = globalThis.window, prevNow = Date.now
     const linPatches = []
-    globalThis.window = { hermesDesktop: { api: async opts => { linPatches.push(opts) } }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
+    globalThis.window = { hermesDesktop: { api: fenced(async opts => { linPatches.push(opts) }) }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
     try {
       Date.now = () => tA
       await mod.unpinPinnedRow({ id: 'a', _lineage_root_id: 'R', profile: 'p1' }, { sessions: {} })
@@ -1337,7 +1343,7 @@ if (FULL) {
 // on the real PATCH ack, so its pacing shape is zero reads / zero sleeps.
 {
   const prevWin = globalThis.window
-  if (FULL) globalThis.window = { hermesDesktop: { api: async () => ({}) }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
+  if (FULL) globalThis.window = { hermesDesktop: { api: fenced(async () => ({})) }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
   // vanishAt: the refresh number on which the row first drops off (Infinity -> reads always keep the id)
   const paced = async (reads, gapMs, vanishAt) => {
     const h = { trace: [], sleeps: [], forgot: [], errs: [], refreshes: 0 }
@@ -1418,7 +1424,7 @@ if (FULL) {
     assert(a.out === 'pruned' && a.tr.refreshes === 1 && a.tr.forgot.join() === 's1',
       'catalog reconcile: an empty refreshed list prunes on the first read, no gaps paid')
   } else {
-    globalThis.window = { hermesDesktop: { api: async () => { throw new Error('patch boom again') } }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
+    globalThis.window = { hermesDesktop: { api: fenced(async () => { throw new Error('patch boom again') }) }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
     const a = await attempt({ sessions: { pin: async () => { throw new Error('full must not double-mutate') } } }, hasId, 3)
     delete globalThis.window
     assert(a.out === 'failed' && a.tr.refreshes === 1 && !a.tr.forgot.length && a.tr.errs.join() === 'patch boom again',
