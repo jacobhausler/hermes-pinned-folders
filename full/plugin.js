@@ -874,8 +874,15 @@ const rowStyle = (depth, extra) => ({
 // The SDK exports no session row (NousResearch/hermes-agent#164083), so chat
 // rows spell core's own classes (session-row.tsx, row-geometry.ts, chrome.tsx).
 // Every class already ships in the app's CSS because core uses the same strings.
-// No running arc: core paints it from a live dot state the SDK does not expose
-// (NousResearch/hermes-agent#152528); row.is_active is a 300s activity window.
+// The SDK exposes no live dot state (NousResearch/hermes-agent#152528) and
+// row.is_active is a 300s activity window, so the full build shows core's arc
+// from the dot core itself paints: its running states (working, stalled,
+// background: showsRunningArc in store/session-dot-state.ts) are the only dots
+// with these classes (session-status-dot.tsx). Renamed classes hide the arc.
+// #full
+const ARC_CSS = '[data-pinned-folders] [data-pf-arc]{display:none}'
+  + '[data-pinned-folders] [data-pf-row]:has([data-pf-lead] :is([class~="bg-(--ui-accent)"],[class~="border-(--ui-accent)"],[class~="border-(--ui-text-tertiary)"]))>[data-pf-arc]{display:block}'
+// #end
 const ROW_SHELL = 'group row-hover relative grid min-h-[1.625rem] grid-cols-[minmax(0,1fr)_auto] items-stretch rounded-md pr-2'
 const ROW_BODY = 'z-0 flex h-full w-full min-w-0 cursor-pointer items-center gap-1.5 self-stretch py-0.5 pl-2 pr-2'
 const ROW_LABEL = 'hover-marquee block min-w-0 truncate text-[0.8125rem] leading-[1.35] font-normal text-(--ui-text-secondary) group-hover:text-foreground'
@@ -1458,6 +1465,7 @@ function PinnedPane() {
           d => setTree(t => ops.placeSession(t, d.id, fid, row.id))
         ),
         className: ROW_SHELL + (active ? ' bg-(--ui-row-active-background)' : ''),
+        'data-pf-row': '',
         style: { userSelect: 'none', ...(dropAt === 's:' + row.id ? { boxShadow: 'inset 0 2px 0 var(--theme-primary)' } : null) },
         title: (row.title || row.preview || row.id) + (canUnpin ? '\nShift-click to unpin' : ''),
         onClick: e => !renaming && handlePinnedRowClick(e, { open: intent => openRow(row, intent), unpin }),
@@ -1468,11 +1476,14 @@ function PinnedPane() {
         },
         // #end
         children: [
+          // #full
+          jsx('span', { 'aria-hidden': 'true', 'data-pf-arc': '', className: 'arc-border arc-row' }, 'arc'),
+          // #end
           jsxs('div', {
             className: ROW_BODY,
             style: depth ? { paddingLeft: `calc(0.5rem + ${depth * 14}px)` } : undefined,
             children: [
-              jsx(SidebarRowLead, { className: 'overflow-hidden', children: jsx(SessionStatusDot, { storedSessionId: row.id, session: row }) }, 'dot'),
+              jsx(SidebarRowLead, { className: 'overflow-hidden', 'data-pf-lead': '', children: jsx(SessionStatusDot, { storedSessionId: row.id, session: row }) }, 'dot'),
               renaming
                 ? jsx(
                     NameInput,
@@ -1704,6 +1715,9 @@ function PinnedPane() {
     className: 'bg-(--ui-sidebar-surface-background) text-foreground',
     style: { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 },
     children: [
+      // #full
+      jsx('style', { children: ARC_CSS }, 'arc-css'),
+      // #end
       jsxs(
         'div',
         {
