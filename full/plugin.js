@@ -549,37 +549,52 @@ function pingCoreSessions() {
   } catch {}
 }
 
-// The same PATCH core's own row menu sends (api/sessions.ts): title, pinned,
-// unread, archived. The owning profile travels in the body so the write lands
-// in that profile's state.db.
-// Fenced write, as core's mutateSessionHttp (api/sessions.ts): read the session's
-// mutation snapshot, then PATCH with request_id + expected_revision (+ generation).
-// A backend without the snapshot route (pre-fence) takes the bare PATCH.
-async function fencedPatch(row, body) {
-  const bridge = window.hermesDesktop
+// The backend refuses a session PATCH without a fence identity (409
+// client_upgrade_required). Builds it from the session's mutation snapshot,
+// with the same checks as core's createSessionMutationClient.
+export function fenceIdentityFrom(snap, requestId) {
+  if (!snap?.exists || !Number.isSafeInteger(snap.runtime_revision)) {
+    throw new Error('Session mutation snapshot unavailable; refresh before trying again')
+  }
+  return {
+    request_id: requestId,
+    expected_revision: snap.runtime_revision,
+    ...(Number.isSafeInteger(snap.runtime_generation) ? { expected_generation: snap.runtime_generation } : {})
+  }
+}
+
+// Core's isUnroutedRestPath: the backend has no snapshot route at all.
+export const isUnroutedSnapshot = err =>
+  /no such api endpoint|endpoint is likely missing|404:.*headless backend/i.test(String(err?.message ?? err))
+
+// The session's mutation snapshot, or null when the backend has no snapshot route.
+async function readSnapshot(api, scope, path, profile) {
+  try {
+    return await api({ ...scope, path: path + '/mutation-snapshot' + (profile ? '?profile=' + encodeURIComponent(profile) : '') })
+  } catch (err) {
+    if (isUnroutedSnapshot(err)) return null
+    throw err
+  }
+}
+
+// The session PATCH core's own row menu sends (api/sessions.ts: title, pinned,
+// unread, archived), fenced as core's mutateSessionHttp fences it. The owning
+// profile travels in the body so the write lands in that profile's state.db.
+// Sends the bare PATCH only when the backend has no snapshot route.
+export async function fencedPatch(row, body, requestId, bridge = window.hermesDesktop) {
   if (!bridge?.api) throw new Error('This Desktop build has no API bridge')
   const connectionId = host.activeConnectionId?.() || null
   const profile = row.profile || null
   const scope = { ...(connectionId ? { connectionId } : {}), ...(profile ? { profile } : {}) }
   const path = '/api/sessions/' + encodeURIComponent(row.id)
-  let identity = {}
-  try {
-    const snap = await bridge.api({ ...scope, path: path + '/mutation-snapshot' + (profile ? '?profile=' + encodeURIComponent(profile) : '') })
-    if (!snap?.exists || !Number.isSafeInteger(snap.runtime_revision)) throw new Error('Session mutation snapshot unavailable; refresh before trying again')
-    identity = {
-      request_id: crypto.randomUUID(),
-      expected_revision: snap.runtime_revision,
-      ...(Number.isSafeInteger(snap.runtime_generation) ? { expected_generation: snap.runtime_generation } : {})
-    }
-  } catch (err) {
-    // Only core's isUnroutedRestPath verdict (no snapshot route at all) may skip the fence.
-    if (!/no such api endpoint|endpoint is likely missing|404:.*headless backend/i.test(String(err?.message ?? err))) throw err
-  }
+  const snap = await readSnapshot(bridge.api, scope, path, profile)
+  const identity = snap === null ? {} : fenceIdentityFrom(snap, requestId)
   await bridge.api({ ...scope, path, method: 'PATCH', body: { ...body, ...identity, ...(profile ? { profile } : {}) } })
 }
 
+// Writes a chat change and tells core's Sessions list to re-read.
 async function patchSession(row, body) {
-  await fencedPatch(row, body)
+  await fencedPatch(row, body, crypto.randomUUID())
   pingCoreSessions()
 }
 
@@ -695,7 +710,7 @@ export function markJudged(ids) {
 }
 
 async function pinRow(row) {
-  await fencedPatch(row, { pinned: true })
+  await fencedPatch(row, { pinned: true }, crypto.randomUUID())
   pinIdsOf(row).forEach(id => tombstones.delete(id))
   pingCoreSessions() // core's pin-sync adopts server pins it hasn't seen
 }

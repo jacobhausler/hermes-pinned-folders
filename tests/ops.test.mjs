@@ -7,10 +7,6 @@ import { spawnSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-// Answer the fenced-write snapshot read like the backend; pass every other call through.
-const fenced = api => async opts => String(opts?.path || '').includes('/mutation-snapshot')
-  ? { session_id: 'x', exists: true, runtime_revision: 1, runtime_generation: 0 }
-  : api(opts)
 const FULL = process.argv[2] === 'full'
 const target = new URL(FULL ? '../full/plugin.js' : '../desktop/plugin.js', import.meta.url)
 const src = readFileSync(target, 'utf8')
@@ -35,6 +31,10 @@ export async function load(u, c, n) {
 const mod = await import(target.href)
 const { ops, normalize, folderActivity, filterView, ancestorsOf, isDescendant, folderOf, exportLayout, importLayout, default: plugin } = mod
 const assert = (c, m) => { if (!c) { console.error('FAIL', m); process.exit(1) } else console.log('ok', m) }
+// Answer the fenced-write snapshot read like the backend; pass every other call through.
+const fenced = api => async opts => String(opts?.path || '').includes('/mutation-snapshot')
+  ? { session_id: 'x', exists: true, runtime_revision: 1, runtime_generation: 0 }
+  : api(opts)
 console.log('# build:', FULL ? 'full' : 'catalog')
 let t = { folders: [], placed: {}, order: [], collapsed: {} }
 t = ops.addFolder(t, null, 'Work', 'a'); t = ops.addFolder(t, 'a', 'Infra', 'b'); t = ops.addFolder(t, 'b', 'Tailscale', 'c')
@@ -1680,4 +1680,52 @@ if (FULL) {
     'profile chip: digit-leading ids keep their first char as the initial (PROFILE_ID_ARG_RE allows digits)')
   assert(profileChipOf('Default', ['tokens'], true).key === 'Default' && profileChipOf('default', ['tokens'], true) === null,
     'profile chip: only the exact lowercase core name is chipless; a capitalized look-alike is a named profile')
+}
+
+// ── fenced session writes: identity, unrouted fallback, refusals (full only) ──
+if (FULL) {
+  const { fenceIdentityFrom, isUnroutedSnapshot, fencedPatch } = mod
+  const id = fenceIdentityFrom({ exists: true, runtime_revision: 4, runtime_generation: 2 }, 'rq')
+  assert(id.request_id === 'rq' && id.expected_revision === 4 && id.expected_generation === 2,
+    'fence identity: request id, revision and generation come from the snapshot')
+  assert(!('expected_generation' in fenceIdentityFrom({ exists: true, runtime_revision: 4, runtime_generation: null }, 'rq')),
+    'fence identity: a generation that is not a safe integer is left out')
+  const refuses = snap => { try { fenceIdentityFrom(snap, 'rq'); return false } catch { return true } }
+  assert(refuses({ exists: false, runtime_revision: 4 }) && refuses({ exists: true, runtime_revision: 1.5 }) && refuses(null),
+    'fence identity: a missing session or a non-integer revision refuses')
+  assert(isUnroutedSnapshot(new Error('No such API endpoint: GET /api/sessions/s/mutation-snapshot'))
+    && !isUnroutedSnapshot(new Error('404: {"detail":"not_found"}')),
+    'unrouted snapshot: only a missing route counts, not a missing session')
+
+  const bridge = snapshot => {
+    const calls = []
+    return { calls, api: async opts => {
+      calls.push(opts)
+      if (String(opts.path).includes('/mutation-snapshot')) return snapshot()
+    } }
+  }
+  const unrouted = bridge(() => { throw new Error('No such API endpoint: GET /api/sessions/s1/mutation-snapshot') })
+  await fencedPatch({ id: 's1' }, { title: 'x' }, 'rq', unrouted)
+  const bare = unrouted.calls.at(-1)
+  assert(unrouted.calls.length === 2 && bare.method === 'PATCH' && !('request_id' in bare.body) && bare.body.title === 'x',
+    'fenced patch: a backend without the snapshot route gets the bare PATCH')
+
+  const gone = bridge(() => ({ exists: false, runtime_revision: 3, runtime_generation: 0 }))
+  let goneErr = null
+  await fencedPatch({ id: 's1' }, { title: 'x' }, 'rq', gone).catch(e => { goneErr = e })
+  assert(goneErr && gone.calls.length === 1, 'fenced patch: an unusable snapshot refuses and sends no PATCH')
+
+  const down = bridge(() => { throw new Error('503: owner_unreachable') })
+  let downErr = null
+  await fencedPatch({ id: 's1' }, { title: 'x' }, 'rq', down).catch(e => { downErr = e })
+  assert(downErr?.message === '503: owner_unreachable' && down.calls.length === 1,
+    'fenced patch: any other snapshot error is rethrown and sends no PATCH')
+
+  const scoped = bridge(() => ({ exists: true, runtime_revision: 7, runtime_generation: 1 }))
+  await fencedPatch({ id: 's 1', profile: 'p1' }, { pinned: true }, 'rq', scoped)
+  const [read, write] = scoped.calls
+  assert(read.path === '/api/sessions/s%201/mutation-snapshot?profile=p1' && read.profile === 'p1'
+    && write.body.pinned === true && write.body.request_id === 'rq' && write.body.expected_revision === 7
+    && write.body.expected_generation === 1 && write.body.profile === 'p1',
+    'fenced patch: the pin write reads the owning profile\'s snapshot and carries its identity')
 }
