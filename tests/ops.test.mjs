@@ -638,6 +638,23 @@ assert(exportLayout(EX).includes('\n  '), 'export is pretty-printed so hand edit
 const rz = importLayout(exportLayout(EX))
 assert(rz.order.join() === EX.order.join(), 'round-trip preserves manual order')
 assert(Object.keys(rz.collapsed).length === 0, 'import resets collapsed instead of trusting the file')
+// exportLayout is total and stable: the same four portable keys for an empty
+// tree, every non-portable key stripped from hand-built inputs, placements for
+// chats missing from `order` carried (a pinned chat can be placed but filtered
+// out of order), and byte-identical re-export — the clipboard menu can run
+// twice on one tree and the envelope must not drift between copies.
+const E0 = exportLayout(normalize(null))
+assert(Object.keys(JSON.parse(E0)).join() === 'format,folders,placed,order', 'empty tree exports exactly the four portable keys too')
+const I0 = importLayout(E0)
+assert(I0.folders.length === 0 && Object.keys(I0.placed).length === 0 && I0.order.length === 0, 'empty export re-imports as a clean empty layout')
+const HAND = { folders: [{ id: 'a', name: 'A', parent: null, color: 'red' }], placed: { off: 'a' }, order: [],
+  collapsed: { a: true }, foldersOrdered: true, view: { order: 'recent' }, junk: 42 }
+const envH = JSON.parse(exportLayout(HAND))
+assert(Object.keys(envH).join() === 'format,folders,placed,order', 'export strips every non-portable key from a hand-built tree')
+assert(envH.placed.off === 'a', 'export carries placement for a chat missing from order')
+const impH = importLayout(exportLayout(HAND))
+assert(impH.placed.off === 'a' && impH.folders[0].color === 'red', 'placement outside order and color survive the hand-built round-trip')
+assert(exportLayout(EX) === exportLayout(EX), 'export is byte-stable: re-export of one tree is identical')
 
 // ── row gestures: core's ⇧-click language, pinned-pane subset (#12) ──
 const { handlePinnedRowClick, pinnedRowClick, chatMenuItems } = mod
