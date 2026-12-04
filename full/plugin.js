@@ -1497,7 +1497,6 @@ function PinnedPane() {
         className: ROW_SHELL + (active ? ' bg-(--ui-row-active-background)' : ''),
         'data-pf-row': '',
         style: dropAt === 's:' + row.id ? { boxShadow: 'inset 0 2px 0 var(--theme-primary)' } : undefined,
-        title: (row.title || row.preview || row.id) + (canUnpin ? '\nShift-click to unpin' : ''),
         onClick: e => !renaming && handlePinnedRowClick(e, { open: intent => openRow(row, intent), unpin }),
         // #full
         onDoubleClick: e => {
@@ -1511,6 +1510,8 @@ function PinnedPane() {
           // #end
           jsxs('div', {
             className: ROW_BODY,
+            // On the body, not the shell, so it never stacks on the chip's Tip.
+            title: (row.title || row.preview || row.id) + (canUnpin ? '\nShift-click to unpin' : ''),
             style: { paddingLeft: `calc(0.5rem + ${depth * INDENT}px)` },
             children: [
               // SidebarRowLead spreads its rest props onto its span (core chrome.tsx), so
