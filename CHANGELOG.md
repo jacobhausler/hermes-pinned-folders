@@ -5,6 +5,10 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 
 ## Unreleased
 
+## [0.1.19] - 2026-12-05
+
+Test-gain + hardening release: fenced session writes in the full build (#116), chat rows adopt core's sidebar row look (#117), three test-pinning sweeps (#112/#113, #115, #118) and a CI repin to HERMES_PIN v0.23.6 (#109). Gates at this release: suite 381 ok catalog / 448 ok full, 0 failures, `node tests/build.test.mjs` PASS all tests, `node tests/install-local.test.mjs` ok, `node scripts/sdk-contract.mjs` OK (35 imports + 9 host paths resolved at a6d60eda), `node scripts/build.mjs` byte-current (bundle diff-empty), `hermes plugins validate` clean (rc=0); CI `gates` + `pr-compliance` green at the exact head.
+
 ### Changed
 - Chat rows in the Pinned tab use core's sidebar row look: core's row geometry and 0.8125rem title, hover and selected bands, the hover-marquee title, the profile chip (named profiles, in the All-profiles view or when the sidebar's Show menu has Profile), and the `tokens · age` figure that yields to a hover-only kebab. The full build follows the sidebar's Show menu for Tokens, Updated and Profile (`hermes.desktop.sidebarRowMeta`; Cost and PR are not shown yet); the catalog build uses core's default (age). AGENTS.md's ok-count literals are refreshed to 376/424 here. Folder rows take core's 26px height. The pane paints the Sessions sidebar surface (`--ui-sidebar-surface-background`). Full build: core's running arc shows on a chat whose status dot is in a running state (working, stalled, background), read by CSS from the dot core paints, because the SDK exposes no live dot state (NousResearch/hermes-agent#152528); `row.is_active` is a 300s activity window, not a running turn. The SDK exports no session row yet (NousResearch/hermes-agent#164083).
 
@@ -286,6 +290,7 @@ which uses only the SDK.
 - repo-admin standard: path-scoped CI `gates` check, CONTRIBUTING with the review
   checklist, PR template (#2, @jacobhausler)
 
+[0.1.19]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.19
 [0.1.18]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.18
 [0.1.17]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.17
 [0.1.16]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.16
