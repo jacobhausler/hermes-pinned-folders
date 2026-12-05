@@ -549,21 +549,61 @@ function pingCoreSessions() {
   } catch {}
 }
 
-// The same PATCH core's own row menu sends (api/sessions.ts): title, pinned,
-// unread, archived. The owning profile travels in the body so the write lands
-// in that profile's state.db.
-async function patchSession(row, body) {
-  const bridge = window.hermesDesktop
+// The backend refuses a session PATCH without a fence identity (409
+// client_upgrade_required). Builds it from the session's mutation snapshot,
+// with the same checks as core's createSessionMutationClient
+// (apps/shared/src/session-http-mutations.ts): exists must be exactly true
+// and both counters must be non-negative safe integers. A half-shaped
+// snapshot is refused outright — a silently dropped expected_generation
+// fences the write on one axis only.
+const snapshotCount = v => Number.isSafeInteger(v) && v >= 0
+export function fenceIdentityFrom(snap, requestId) {
+  if (snap?.exists !== true || !snapshotCount(snap.runtime_revision) || !snapshotCount(snap.runtime_generation)) {
+    throw new Error('Session mutation snapshot unavailable; refresh before trying again')
+  }
+  return {
+    request_id: requestId,
+    expected_revision: snap.runtime_revision,
+    expected_generation: snap.runtime_generation
+  }
+}
+
+// Core's isUnroutedRestPath: the backend has no snapshot route at all.
+export const isUnroutedSnapshot = err =>
+  /no such api endpoint|endpoint is likely missing|404:.*headless backend/i.test(String(err?.message ?? err))
+
+// The session's mutation snapshot, or null when the backend has no snapshot
+// route at all. A successful-but-empty body is NOT route proof — the fallback
+// stays reserved for the explicit missing-route error, so it throws instead.
+async function readSnapshot(api, scope, path, profile) {
+  try {
+    const res = await api({ ...scope, path: path + '/mutation-snapshot' + (profile ? '?profile=' + encodeURIComponent(profile) : '') })
+    if (res === null || res === undefined) throw new Error('Session mutation snapshot came back empty; refresh before trying again')
+    return res
+  } catch (err) {
+    if (isUnroutedSnapshot(err)) return null
+    throw err
+  }
+}
+
+// The session PATCH core's own row menu sends (api/sessions.ts: title, pinned,
+// unread, archived), fenced as core's mutateSessionHttp fences it. The owning
+// profile travels in the body so the write lands in that profile's state.db.
+// Sends the bare PATCH only when the backend has no snapshot route.
+export async function fencedPatch(row, body, requestId, bridge = window.hermesDesktop) {
   if (!bridge?.api) throw new Error('This Desktop build has no API bridge')
   const connectionId = host.activeConnectionId?.() || null
   const profile = row.profile || null
-  await bridge.api({
-    ...(connectionId ? { connectionId } : {}),
-    ...(profile ? { profile } : {}),
-    path: '/api/sessions/' + encodeURIComponent(row.id),
-    method: 'PATCH',
-    body: { ...body, ...(profile ? { profile } : {}) }
-  })
+  const scope = { ...(connectionId ? { connectionId } : {}), ...(profile ? { profile } : {}) }
+  const path = '/api/sessions/' + encodeURIComponent(row.id)
+  const snap = await readSnapshot(bridge.api, scope, path, profile)
+  const identity = snap === null ? {} : fenceIdentityFrom(snap, requestId)
+  await bridge.api({ ...scope, path, method: 'PATCH', body: { ...body, ...identity, ...(profile ? { profile } : {}) } })
+}
+
+// Writes a chat change and tells core's Sessions list to re-read.
+async function patchSession(row, body) {
+  await fencedPatch(row, body, crypto.randomUUID())
   pingCoreSessions()
 }
 
@@ -574,6 +614,33 @@ async function unpinRow(row) {
   scrubTombstones()
   pingCoreSessions()
 }
+
+// Archive, ack-ordered: the fenced PATCH goes first and the folder placement
+// is forgotten only once the backend confirms the write. A refused write
+// keeps the chat exactly where it was — the same rule Unpin follows.
+// Returns 'archived' | 'failed'.
+export async function archiveAndSettle(row, { write = r => patchSession(r, { archived: true }), forget, notify, notifyError }) {
+  try {
+    await write(row)
+  } catch (err) {
+    notifyError(err)
+    return 'failed'
+  }
+  forget(row.id)
+  notify({ kind: 'success', message: 'Chat archived', durationMs: 2000 })
+  return 'archived'
+}
+
+// The row kebab's Archive item, wired: drop + placement-forget happen INSIDE
+// archiveAndSettle's ack branch, never before the PATCH is confirmed.
+// Exported so the menu path is testable without a renderer — the pane is its
+// only production caller and the source witness below pins that wiring.
+export const paneArchiveAction = (row, { write, drop, forget, notify, notifyError }) =>
+  () => archiveAndSettle(row, {
+    ...write ? { write } : {},
+    forget: id => { drop(id); forget(id) },
+    notify, notifyError,
+  })
 // #end
 
 // `sessionsHost` follows the pinAndJudge injectable pattern: the app passes the
@@ -679,17 +746,7 @@ export function markJudged(ids) {
 }
 
 async function pinRow(row) {
-  const bridge = window.hermesDesktop
-  if (!bridge?.api) throw new Error('This Desktop build has no API bridge')
-  const connectionId = host.activeConnectionId?.() || null
-  const profile = row.profile || null
-  await bridge.api({
-    ...(connectionId ? { connectionId } : {}),
-    ...(profile ? { profile } : {}),
-    path: '/api/sessions/' + encodeURIComponent(row.id),
-    method: 'PATCH',
-    body: { pinned: true, ...(profile ? { profile } : {}) }
-  })
+  await fencedPatch(row, { pinned: true }, crypto.randomUUID())
   pinIdsOf(row).forEach(id => tombstones.delete(id))
   pingCoreSessions() // core's pin-sync adopts server pins it hasn't seen
 }
@@ -699,13 +756,25 @@ export async function pinAndJudge(row, pin = pinRow, judge = markJudged) {
   judge(pinIdsOf(row))
 }
 
+// A 409 precondition error proves the server did not commit the write:
+// retrying with a freshly-read snapshot is safe. Anything else is ambiguous —
+// the write may have committed with its answer lost, and a blind retry then
+// re-sends as a NEW write, which can silently re-pin a chat the user just
+// unpinned. Auto-pin is best-effort, so an ambiguous failure stops and tells,
+// exactly like the deadline does.
+export const retrySafeWriteError = err => /revision_conflict|rev_conflict|stale_generation/i.test(String(err?.message ?? err))
+
+function reportNotPinned(err) {
+  if (err) console.error('[pinned-folders] auto-pin failed', err)
+  host.notify({ kind: 'error', title: 'Chat was not auto-pinned', message: 'Pin it from Sessions, or check the connection and send another message to retry.' })
+}
+
 async function resolveAndAutoPin(idAtSend, sentAt) {
   const deadline = sentAt + RESOLVE_MS
   let lastError = null
   while (true) {
     if (autoPinNext(null, sentAt, judged(), Date.now(), deadline) === 'timeout') {
-      if (lastError) console.error('[pinned-folders] auto-pin failed', lastError)
-      host.notify({ kind: 'error', title: 'Chat was not auto-pinned', message: 'Pin it from Sessions, or check the connection and send another message to retry.' })
+      reportNotPinned(lastError)
       return
     }
     const id = idAtSend || host.state.focusedStoredSessionId.get()
@@ -722,7 +791,10 @@ async function resolveAndAutoPin(idAtSend, sentAt) {
         try {
           await pinAndJudge(row)
         } catch (err) {
-          lastError = err // leave autoJudged untouched; retry until the deadline
+          lastError = err
+          // Only a proven-uncommitted 409 retries; an ambiguous failure stops
+          // here rather than risking a silent re-pin (see retrySafeWriteError).
+          if (!retrySafeWriteError(err)) { reportNotPinned(err); return }
           await new Promise(r => setTimeout(r, RESOLVE_EVERY_MS))
           continue
         }
@@ -1287,16 +1359,15 @@ function PinnedPane() {
     })
   }
 
-  const archiveRow = row => {
-    dropRow(row.id)
-    setTree(t => ops.forgetSession(t, row.id))
-    patchSession(row, { archived: true })
-      .then(() => host.notify({ kind: 'success', message: 'Chat archived', durationMs: 2000 }))
-      .catch(err => {
-        host.notifyError(err, 'Could not archive that chat')
-        refreshRows()
-      })
-  }
+  const archiveRow = row => paneArchiveAction(row, {
+    drop: dropRow,
+    forget: id => setTree(t => ops.forgetSession(t, id)),
+    notify: n => host.notify(n),
+    notifyError: err => {
+      host.notifyError(err, 'Could not archive that chat')
+      refreshRows()
+    },
+  })()
   // #end
 
   // Sequential on purpose: each open settles before the next tab is made.

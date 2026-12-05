@@ -31,6 +31,10 @@ export async function load(u, c, n) {
 const mod = await import(target.href)
 const { ops, normalize, folderActivity, filterView, ancestorsOf, isDescendant, folderOf, exportLayout, importLayout, default: plugin } = mod
 const assert = (c, m) => { if (!c) { console.error('FAIL', m); process.exit(1) } else console.log('ok', m) }
+// Answer the fenced-write snapshot read like the backend; pass every other call through.
+const fenced = api => async opts => String(opts?.path || '').includes('/mutation-snapshot')
+  ? { session_id: 'x', exists: true, runtime_revision: 1, runtime_generation: 0 }
+  : api(opts)
 console.log('# build:', FULL ? 'full' : 'catalog')
 let t = { folders: [], placed: {}, order: [], collapsed: {} }
 t = ops.addFolder(t, null, 'Work', 'a'); t = ops.addFolder(t, 'a', 'Infra', 'b'); t = ops.addFolder(t, 'b', 'Tailscale', 'c')
@@ -195,7 +199,7 @@ if (FULL) {
     ['hermes.desktop.pinnedSessions.remote.https%3A%2F%2Fdesk', JSON.stringify(['s1'])]
   ])
   globalThis.window = {
-    hermesDesktop: { api: async opts => { patchCalls.push(opts) } },
+    hermesDesktop: { api: fenced(async opts => { patchCalls.push(opts) }) },
     localStorage: {
       get length() { return fullLocalStorage.size },
       key: i => [...fullLocalStorage.keys()][i],
@@ -208,14 +212,16 @@ if (FULL) {
   delete globalThis.window
   assert(patchCalls.length === 1 && patchCalls[0].path === '/api/sessions/s1' && patchCalls[0].method === 'PATCH' && patchCalls[0].body.pinned === false && patchCalls[0].profile === 'p1',
     'full unpin sends the backend PATCH (pinned:false, owning profile)')
+  assert(typeof patchCalls[0].body.request_id === 'string' && patchCalls[0].body.expected_revision === 1 && patchCalls[0].body.expected_generation === 0,
+    'full PATCH carries the fenced-write identity from the mutation snapshot')
   assert(sdkPinCalls === 0, 'full unpin does NOT also call host.sessions.pin (no double mutation)')
   assert(fullLocalStorage.get('hermes.desktop.pinnedSessions') === '["keep"]' && !fullLocalStorage.get('hermes.desktop.pinnedSessions.remote.https%3A%2F%2Fdesk')?.includes('s1'),
     'full unpin scrubs the row from core pin caches (local + remote scope)')
-  globalThis.window = { hermesDesktop: { api: async () => {} }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
+  globalThis.window = { hermesDesktop: { api: fenced(async () => {}) }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
   const forgot = []
   const fullOut = await mod.unpinAndReconcile({ id: 's1', profile: 'p1' }, { refresh: async () => [{ id: 's1' }], forget: id => forgot.push(id), notifyError: () => {} })
   assert(fullOut === 'pruned' && forgot.join() === 's1', 'full unpin: awaited backend PATCH is the ack -> placement forgotten at once')
-  globalThis.window.hermesDesktop.api = async () => { throw new Error('patch boom') }
+  globalThis.window.hermesDesktop.api = fenced(async () => { throw new Error('patch boom') })
   const fullErrs = [], fullForgot = []
   const fullFail = await mod.unpinAndReconcile({ id: 's2', profile: 'p1' }, { refresh: async () => null, forget: id => fullForgot.push(id), notifyError: e => fullErrs.push(e.message) })
   delete globalThis.window
@@ -229,7 +235,7 @@ if (FULL) {
   const tombPatchCalls = []
   const tombStorage = new Map([['hermes.desktop.pinnedSessions', JSON.stringify(['t1', 'troot', 'keep'])]])
   globalThis.window = {
-    hermesDesktop: { api: async opts => { tombPatchCalls.push(opts) } },
+    hermesDesktop: { api: fenced(async opts => { tombPatchCalls.push(opts) }) },
     localStorage: {
       get length() { return tombStorage.size },
       key: i => [...tombStorage.keys()][i],
@@ -256,7 +262,7 @@ if (FULL) {
   {
     const at = 1_700_000_000_000
     const prevWin = globalThis.window, prevNow = Date.now
-    globalThis.window = { hermesDesktop: { api: async opts => { tombPatchCalls.push(opts) } }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
+    globalThis.window = { hermesDesktop: { api: fenced(async opts => { tombPatchCalls.push(opts) }) }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
     Date.now = () => at
     try {
       await mod.unpinPinnedRow({ id: 't2' }, { sessions: { pin: () => { throw new Error('t2 must not use the SDK pin verb') } } })
@@ -281,7 +287,7 @@ if (FULL) {
     const tA = 1_700_000_100_000, tB = 1_700_000_130_000 // a's unpin is 30 s older than b's
     const prevWin = globalThis.window, prevNow = Date.now
     const linPatches = []
-    globalThis.window = { hermesDesktop: { api: async opts => { linPatches.push(opts) } }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
+    globalThis.window = { hermesDesktop: { api: fenced(async opts => { linPatches.push(opts) }) }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
     try {
       Date.now = () => tA
       await mod.unpinPinnedRow({ id: 'a', _lineage_root_id: 'R', profile: 'p1' }, { sessions: {} })
@@ -1337,7 +1343,7 @@ if (FULL) {
 // on the real PATCH ack, so its pacing shape is zero reads / zero sleeps.
 {
   const prevWin = globalThis.window
-  if (FULL) globalThis.window = { hermesDesktop: { api: async () => ({}) }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
+  if (FULL) globalThis.window = { hermesDesktop: { api: fenced(async () => ({})) }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
   // vanishAt: the refresh number on which the row first drops off (Infinity -> reads always keep the id)
   const paced = async (reads, gapMs, vanishAt) => {
     const h = { trace: [], sleeps: [], forgot: [], errs: [], refreshes: 0 }
@@ -1418,7 +1424,7 @@ if (FULL) {
     assert(a.out === 'pruned' && a.tr.refreshes === 1 && a.tr.forgot.join() === 's1',
       'catalog reconcile: an empty refreshed list prunes on the first read, no gaps paid')
   } else {
-    globalThis.window = { hermesDesktop: { api: async () => { throw new Error('patch boom again') } }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
+    globalThis.window = { hermesDesktop: { api: fenced(async () => { throw new Error('patch boom again') }) }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
     const a = await attempt({ sessions: { pin: async () => { throw new Error('full must not double-mutate') } } }, hasId, 3)
     delete globalThis.window
     assert(a.out === 'failed' && a.tr.refreshes === 1 && !a.tr.forgot.length && a.tr.errs.join() === 'patch boom again',
@@ -1674,4 +1680,167 @@ if (FULL) {
     'profile chip: digit-leading ids keep their first char as the initial (PROFILE_ID_ARG_RE allows digits)')
   assert(profileChipOf('Default', ['tokens'], true).key === 'Default' && profileChipOf('default', ['tokens'], true) === null,
     'profile chip: only the exact lowercase core name is chipless; a capitalized look-alike is a named profile')
+}
+
+// ── fenced session writes: identity, unrouted fallback, refusals (full only) ──
+if (FULL) {
+  const { fenceIdentityFrom, isUnroutedSnapshot, fencedPatch, archiveAndSettle, retrySafeWriteError } = mod
+  const id = fenceIdentityFrom({ exists: true, runtime_revision: 4, runtime_generation: 2 }, 'rq')
+  assert(id.request_id === 'rq' && id.expected_revision === 4 && id.expected_generation === 2,
+    'fence identity: request id, revision and generation come from the snapshot')
+  const refuses = snap => { try { fenceIdentityFrom(snap, 'rq'); return false } catch { return true } }
+  assert(refuses({ exists: true, runtime_revision: 4, runtime_generation: null }),
+    'fence identity: a null generation refuses instead of silently dropping that fence axis')
+  assert(refuses({ exists: 'yes', runtime_revision: 4, runtime_generation: 0 }) && refuses({ exists: true, runtime_revision: -1, runtime_generation: 0 }),
+    'fence identity: only exists===true and non-negative safe-integer counters fence a write')
+  assert(refuses({ exists: false, runtime_revision: 4 }) && refuses({ exists: true, runtime_revision: 1.5 }) && refuses(null),
+    'fence identity: a missing session or a non-integer revision refuses')
+  assert(isUnroutedSnapshot(new Error('No such API endpoint: GET /api/sessions/s/mutation-snapshot'))
+    && !isUnroutedSnapshot(new Error('404: {"detail":"not_found"}')),
+    'unrouted snapshot: only a missing route counts, not a missing session')
+
+  const bridge = snapshot => {
+    const calls = []
+    return { calls, api: async opts => {
+      calls.push(opts)
+      if (String(opts.path).includes('/mutation-snapshot')) return snapshot()
+    } }
+  }
+  const unrouted = bridge(() => { throw new Error('No such API endpoint: GET /api/sessions/s1/mutation-snapshot') })
+  await fencedPatch({ id: 's1' }, { title: 'x' }, 'rq', unrouted)
+  const bare = unrouted.calls.at(-1)
+  assert(unrouted.calls.length === 2 && bare.method === 'PATCH' && !('request_id' in bare.body) && bare.body.title === 'x',
+    'fenced patch: a backend without the snapshot route gets the bare PATCH')
+
+  const gone = bridge(() => ({ exists: false, runtime_revision: 3, runtime_generation: 0 }))
+  let goneErr = null
+  await fencedPatch({ id: 's1' }, { title: 'x' }, 'rq', gone).catch(e => { goneErr = e })
+  assert(goneErr && gone.calls.length === 1, 'fenced patch: an unusable snapshot refuses and sends no PATCH')
+
+  const down = bridge(() => { throw new Error('503: owner_unreachable') })
+  let downErr = null
+  await fencedPatch({ id: 's1' }, { title: 'x' }, 'rq', down).catch(e => { downErr = e })
+  assert(downErr?.message === '503: owner_unreachable' && down.calls.length === 1,
+    'fenced patch: any other snapshot error is rethrown and sends no PATCH')
+
+  const scoped = bridge(() => ({ exists: true, runtime_revision: 7, runtime_generation: 1 }))
+  await fencedPatch({ id: 's 1', profile: 'p1' }, { pinned: true }, 'rq', scoped)
+  const [read, write] = scoped.calls
+  assert(read.path === '/api/sessions/s%201/mutation-snapshot?profile=p1' && read.profile === 'p1'
+    && write.body.pinned === true && write.body.request_id === 'rq' && write.body.expected_revision === 7
+    && write.body.expected_generation === 1 && write.body.profile === 'p1',
+    'fenced patch: the pin write reads the owning profile\'s snapshot and carries its identity')
+
+  const emptyBody = bridge(() => null)
+  let emptyErr = null
+  await fencedPatch({ id: 's1' }, { title: 'x' }, 'rq', emptyBody).catch(e => { emptyErr = e })
+  assert(emptyErr && emptyBody.calls.length === 1 && !emptyBody.calls.some(c => c.method === 'PATCH'),
+    'fenced patch: a successful-but-empty snapshot is not route proof and sends no PATCH')
+
+  const lostAckCalls = []
+  const lostAck = { api: async opts => {
+    lostAckCalls.push(opts)
+    if (String(opts.path).includes('/mutation-snapshot')) return { exists: true, runtime_revision: 4, runtime_generation: 2 }
+    throw new Error('offline') // committed server-side; the answer never came back
+  }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
+  const prevWin = globalThis.window
+  globalThis.window = { hermesDesktop: lostAck, localStorage: lostAck.localStorage }
+  try {
+    let judgeErr = null
+    await mod.pinAndJudge({ id: 's1' }).catch(e => { judgeErr = e })
+    assert(judgeErr?.message === 'offline' && lostAckCalls.filter(c => c.method === 'PATCH').length === 1,
+      'auto-pin write: one PATCH per attempt — a lost answer surfaces as one failure, never a blind second write')
+  } finally {
+    if (prevWin) globalThis.window = prevWin; else delete globalThis.window
+  }
+  assert(retrySafeWriteError(new Error('409: revision_conflict')) && retrySafeWriteError({ message: 'stale_generation' })
+    && !retrySafeWriteError(new Error('offline')) && !retrySafeWriteError(new Error('This Desktop build has no API bridge')),
+    'auto-pin retry: only a proven-uncommitted 409 may retry; an ambiguous failure stops before it can re-pin')
+
+  const seen = []
+  const archived = await archiveAndSettle({ id: 's9' }, {
+    write: async () => {}, forget: sid => seen.push('forget:' + sid),
+    notify: n => seen.push('notify:' + n.kind), notifyError: () => seen.push('error'),
+  })
+  const refused = await archiveAndSettle({ id: 's9' }, {
+    write: async () => { throw new Error('409: revision_conflict') }, forget: sid => seen.push('forget:' + sid),
+    notify: n => seen.push('notify:' + n.kind), notifyError: () => seen.push('error'),
+  })
+  assert(archived === 'archived' && refused === 'failed' && seen.join('|') === 'forget:s9|notify:success|error',
+    'archive: placement is forgotten only after the backend acks; a refused write keeps it')
+
+  // The pane's real menu (reviewer blocker R6-2): a rejected write must leave the
+  // saved folder AND the manual order untouched. paneArchiveAction is the exact
+  // function the row kebab's Archive item calls; the source witness below pins
+  // the pane to that single door, so restoring the old pre-ack callback breaks
+  // this block's sibling assert instead of hiding behind an injected seam.
+  const wiredTree = () => {
+    let lay = ops.placeSession(ops.addFolder(normalize(null), null, 'W', 'w'), 's1', 'w')
+    return { ...lay, order: ['s1', ...lay.order.filter(x => x !== 's1')] }
+  }
+  {
+    let lay = wiredTree()
+    const menu = []
+    const before = JSON.stringify(lay)
+    await mod.paneArchiveAction({ id: 's1' }, {
+      write: async () => { throw new Error('409: revision_conflict') },
+      drop: id => menu.push('drop:' + id), forget: id => { menu.push('forget:' + id); lay = ops.forgetSession(lay, id) },
+      notify: n => menu.push('notify:' + n.kind), notifyError: () => menu.push('error'),
+    })()
+    assert(menu.join('|') === 'error' && JSON.stringify(lay) === before,
+      'archive menu: a refused write leaves the row, its folder and the manual order untouched')
+    lay = wiredTree()
+    const beforeOk = JSON.stringify(lay)
+    menu.length = 0
+    await mod.paneArchiveAction({ id: 's1' }, {
+      write: async () => {},
+      drop: id => menu.push('drop:' + id), forget: id => { menu.push('forget:' + id); lay = ops.forgetSession(lay, id) },
+      notify: n => menu.push('notify:' + n.kind), notifyError: () => menu.push('error'),
+    })()
+    assert(menu.join('|') === 'drop:s1|forget:s1|notify:success' && JSON.stringify(lay) !== beforeOk,
+      'archive menu: an acked write drops the row and forgets its placement')
+  }
+  assert(/const archiveRow = row => paneArchiveAction\(row,/.test(src),
+    'archive menu: the pane wires Archive through paneArchiveAction — no second door')
+
+  // The registered composer middleware (reviewer blocker R6-1): a pin whose
+  // answer was lost committed server-side; the user unpinned while it was dark.
+  // The loop must STOP at one PATCH and tell — a second write would silently
+  // re-pin. Delete the stop branch in resolveAndAutoPin's catch and this
+  // witness sees two PATCHes and a re-pinned chat, exactly the reported bug.
+  {
+    const server = { pinned: true, rev: 4, gen: 2 }
+    const apiCalls = []
+    globalThis.__pfHost.listPersistedSessions = async () => ({ sessions: [{ id: 'f1', started_at: Date.now() / 1000 }] })
+    const notices = []
+    globalThis.__pfHost.notify = n => notices.push(n)
+    const prevWin2 = globalThis.window
+    globalThis.window = {
+      hermesDesktop: { api: async opts => {
+        apiCalls.push(opts)
+        if (String(opts.path).includes('/mutation-snapshot')) return { exists: true, runtime_revision: server.rev, runtime_generation: server.gen }
+        server.pinned = true; server.rev++; server.gen++
+        throw new Error('offline') // committed; the answer never came back
+      } },
+      localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} },
+    }
+    try {
+      const reg2 = []
+      plugin.register({
+        storage: { get: (k, d) => d, set: () => {}, remove: () => {} },
+        os: { writeText: () => {} }, register: e => reg2.push(e), onDispose: () => () => {},
+      })
+      reg2.find(e => e.id === 'auto-pin').data.handler({ text: 'hello' })
+      await new Promise(r => setTimeout(r, 30))
+      server.pinned = false // the user unpinned while the answer was dark
+      await new Promise(r => setTimeout(r, 2300)) // > RESOLVE_EVERY_MS: a stray retry would have landed
+      const patches = apiCalls.filter(c => c.method === 'PATCH').length
+      assert(patches === 1 && server.pinned === false,
+        'auto-pin middleware: a lost answer stops at one PATCH and never re-pins an unpinned chat')
+      assert(notices.some(n => n.kind === 'error' && n.title === 'Chat was not auto-pinned'),
+        'auto-pin middleware: the stop tells the user, not just the console')
+    } finally {
+      globalThis.window = prevWin2
+    }
+  }
 }
