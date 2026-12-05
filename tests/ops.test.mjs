@@ -1658,3 +1658,20 @@ if (FULL) {
   assert(profileChipOf('default', ['profile'], true) === null && profileChipOf(null, ['profile'], true) === null && profileChipOf('truthset', ['updated'], false) === null,
     'profile chip: never for the default profile, and only when asked for outside the all-profiles view')
 }
+
+// ── profile chip: identity normalization (both builds, est-m850g) ──
+{
+  const { profileChipOf } = mod
+  const prof = ['profile']
+  assert(profileChipOf('', prof, false) === null && profileChipOf('   ', prof, false) === null,
+    'profile chip: empty and whitespace-only profiles normalize to default (no chip)')
+  assert(profileChipOf(0, prof, true) === null && profileChipOf(undefined, prof, true) === null,
+    'profile chip: falsy and missing row profiles read as default, never chip "0" or chip "undefined"')
+  const padded = profileChipOf('  Work  ', prof, false)
+  assert(padded.key === 'Work' && padded.initial === 'W',
+    'profile chip: ids are trimmed, not case-folded, as core profile ids are case-sensitive')
+  assert(profileChipOf('3080', prof, true).initial === '3',
+    'profile chip: digit-leading ids keep their first char as the initial (PROFILE_ID_ARG_RE allows digits)')
+  assert(profileChipOf('Default', ['tokens'], true).key === 'Default' && profileChipOf('default', ['tokens'], true) === null,
+    'profile chip: only the exact lowercase core name is chipless; a capitalized look-alike is a named profile')
+}
