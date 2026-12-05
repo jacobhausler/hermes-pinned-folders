@@ -630,6 +630,17 @@ export async function archiveAndSettle(row, { write = r => patchSession(r, { arc
   notify({ kind: 'success', message: 'Chat archived', durationMs: 2000 })
   return 'archived'
 }
+
+// The row kebab's Archive item, wired: drop + placement-forget happen INSIDE
+// archiveAndSettle's ack branch, never before the PATCH is confirmed.
+// Exported so the menu path is testable without a renderer — the pane is its
+// only production caller and the source witness below pins that wiring.
+export const paneArchiveAction = (row, { write, drop, forget, notify, notifyError }) =>
+  () => archiveAndSettle(row, {
+    ...write ? { write } : {},
+    forget: id => { drop(id); forget(id) },
+    notify, notifyError,
+  })
 // #end
 
 // `sessionsHost` follows the pinAndJudge injectable pattern: the app passes the
@@ -1348,17 +1359,15 @@ function PinnedPane() {
     })
   }
 
-  const archiveRow = row => archiveAndSettle(row, {
-    forget: id => {
-      dropRow(id)
-      setTree(t => ops.forgetSession(t, id))
-    },
+  const archiveRow = row => paneArchiveAction(row, {
+    drop: dropRow,
+    forget: id => setTree(t => ops.forgetSession(t, id)),
     notify: n => host.notify(n),
     notifyError: err => {
       host.notifyError(err, 'Could not archive that chat')
       refreshRows()
     },
-  })
+  })()
   // #end
 
   // Sequential on purpose: each open settles before the next tab is made.

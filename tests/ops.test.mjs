@@ -1768,4 +1768,79 @@ if (FULL) {
   })
   assert(archived === 'archived' && refused === 'failed' && seen.join('|') === 'forget:s9|notify:success|error',
     'archive: placement is forgotten only after the backend acks; a refused write keeps it')
+
+  // The pane's real menu (reviewer blocker R6-2): a rejected write must leave the
+  // saved folder AND the manual order untouched. paneArchiveAction is the exact
+  // function the row kebab's Archive item calls; the source witness below pins
+  // the pane to that single door, so restoring the old pre-ack callback breaks
+  // this block's sibling assert instead of hiding behind an injected seam.
+  const wiredTree = () => {
+    let lay = ops.placeSession(ops.addFolder(normalize(null), null, 'W', 'w'), 's1', 'w')
+    return { ...lay, order: ['s1', ...lay.order.filter(x => x !== 's1')] }
+  }
+  {
+    let lay = wiredTree()
+    const menu = []
+    const before = JSON.stringify(lay)
+    await mod.paneArchiveAction({ id: 's1' }, {
+      write: async () => { throw new Error('409: revision_conflict') },
+      drop: id => menu.push('drop:' + id), forget: id => { menu.push('forget:' + id); lay = ops.forgetSession(lay, id) },
+      notify: n => menu.push('notify:' + n.kind), notifyError: () => menu.push('error'),
+    })()
+    assert(menu.join('|') === 'error' && JSON.stringify(lay) === before,
+      'archive menu: a refused write leaves the row, its folder and the manual order untouched')
+    lay = wiredTree()
+    const beforeOk = JSON.stringify(lay)
+    menu.length = 0
+    await mod.paneArchiveAction({ id: 's1' }, {
+      write: async () => {},
+      drop: id => menu.push('drop:' + id), forget: id => { menu.push('forget:' + id); lay = ops.forgetSession(lay, id) },
+      notify: n => menu.push('notify:' + n.kind), notifyError: () => menu.push('error'),
+    })()
+    assert(menu.join('|') === 'drop:s1|forget:s1|notify:success' && JSON.stringify(lay) !== beforeOk,
+      'archive menu: an acked write drops the row and forgets its placement')
+  }
+  assert(/const archiveRow = row => paneArchiveAction\(row,/.test(src),
+    'archive menu: the pane wires Archive through paneArchiveAction — no second door')
+
+  // The registered composer middleware (reviewer blocker R6-1): a pin whose
+  // answer was lost committed server-side; the user unpinned while it was dark.
+  // The loop must STOP at one PATCH and tell — a second write would silently
+  // re-pin. Delete the stop branch in resolveAndAutoPin's catch and this
+  // witness sees two PATCHes and a re-pinned chat, exactly the reported bug.
+  {
+    const server = { pinned: true, rev: 4, gen: 2 }
+    const apiCalls = []
+    globalThis.__pfHost.listPersistedSessions = async () => ({ sessions: [{ id: 'f1', started_at: Date.now() / 1000 }] })
+    const notices = []
+    globalThis.__pfHost.notify = n => notices.push(n)
+    const prevWin2 = globalThis.window
+    globalThis.window = {
+      hermesDesktop: { api: async opts => {
+        apiCalls.push(opts)
+        if (String(opts.path).includes('/mutation-snapshot')) return { exists: true, runtime_revision: server.rev, runtime_generation: server.gen }
+        server.pinned = true; server.rev++; server.gen++
+        throw new Error('offline') // committed; the answer never came back
+      } },
+      localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} },
+    }
+    try {
+      const reg2 = []
+      plugin.register({
+        storage: { get: (k, d) => d, set: () => {}, remove: () => {} },
+        os: { writeText: () => {} }, register: e => reg2.push(e), onDispose: () => () => {},
+      })
+      reg2.find(e => e.id === 'auto-pin').data.handler({ text: 'hello' })
+      await new Promise(r => setTimeout(r, 30))
+      server.pinned = false // the user unpinned while the answer was dark
+      await new Promise(r => setTimeout(r, 2300)) // > RESOLVE_EVERY_MS: a stray retry would have landed
+      const patches = apiCalls.filter(c => c.method === 'PATCH').length
+      assert(patches === 1 && server.pinned === false,
+        'auto-pin middleware: a lost answer stops at one PATCH and never re-pins an unpinned chat')
+      assert(notices.some(n => n.kind === 'error' && n.title === 'Chat was not auto-pinned'),
+        'auto-pin middleware: the stop tells the user, not just the console')
+    } finally {
+      globalThis.window = prevWin2
+    }
+  }
 }
