@@ -1684,13 +1684,15 @@ if (FULL) {
 
 // ── fenced session writes: identity, unrouted fallback, refusals (full only) ──
 if (FULL) {
-  const { fenceIdentityFrom, isUnroutedSnapshot, fencedPatch } = mod
+  const { fenceIdentityFrom, isUnroutedSnapshot, fencedPatch, archiveAndSettle, retrySafeWriteError } = mod
   const id = fenceIdentityFrom({ exists: true, runtime_revision: 4, runtime_generation: 2 }, 'rq')
   assert(id.request_id === 'rq' && id.expected_revision === 4 && id.expected_generation === 2,
     'fence identity: request id, revision and generation come from the snapshot')
-  assert(!('expected_generation' in fenceIdentityFrom({ exists: true, runtime_revision: 4, runtime_generation: null }, 'rq')),
-    'fence identity: a generation that is not a safe integer is left out')
   const refuses = snap => { try { fenceIdentityFrom(snap, 'rq'); return false } catch { return true } }
+  assert(refuses({ exists: true, runtime_revision: 4, runtime_generation: null }),
+    'fence identity: a null generation refuses instead of silently dropping that fence axis')
+  assert(refuses({ exists: 'yes', runtime_revision: 4, runtime_generation: 0 }) && refuses({ exists: true, runtime_revision: -1, runtime_generation: 0 }),
+    'fence identity: only exists===true and non-negative safe-integer counters fence a write')
   assert(refuses({ exists: false, runtime_revision: 4 }) && refuses({ exists: true, runtime_revision: 1.5 }) && refuses(null),
     'fence identity: a missing session or a non-integer revision refuses')
   assert(isUnroutedSnapshot(new Error('No such API endpoint: GET /api/sessions/s/mutation-snapshot'))
@@ -1728,4 +1730,42 @@ if (FULL) {
     && write.body.pinned === true && write.body.request_id === 'rq' && write.body.expected_revision === 7
     && write.body.expected_generation === 1 && write.body.profile === 'p1',
     'fenced patch: the pin write reads the owning profile\'s snapshot and carries its identity')
+
+  const emptyBody = bridge(() => null)
+  let emptyErr = null
+  await fencedPatch({ id: 's1' }, { title: 'x' }, 'rq', emptyBody).catch(e => { emptyErr = e })
+  assert(emptyErr && emptyBody.calls.length === 1 && !emptyBody.calls.some(c => c.method === 'PATCH'),
+    'fenced patch: a successful-but-empty snapshot is not route proof and sends no PATCH')
+
+  const lostAckCalls = []
+  const lostAck = { api: async opts => {
+    lostAckCalls.push(opts)
+    if (String(opts.path).includes('/mutation-snapshot')) return { exists: true, runtime_revision: 4, runtime_generation: 2 }
+    throw new Error('offline') // committed server-side; the answer never came back
+  }, localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} } }
+  const prevWin = globalThis.window
+  globalThis.window = { hermesDesktop: lostAck, localStorage: lostAck.localStorage }
+  try {
+    let judgeErr = null
+    await mod.pinAndJudge({ id: 's1' }).catch(e => { judgeErr = e })
+    assert(judgeErr?.message === 'offline' && lostAckCalls.filter(c => c.method === 'PATCH').length === 1,
+      'auto-pin write: one PATCH per attempt — a lost answer surfaces as one failure, never a blind second write')
+  } finally {
+    if (prevWin) globalThis.window = prevWin; else delete globalThis.window
+  }
+  assert(retrySafeWriteError(new Error('409: revision_conflict')) && retrySafeWriteError({ message: 'stale_generation' })
+    && !retrySafeWriteError(new Error('offline')) && !retrySafeWriteError(new Error('This Desktop build has no API bridge')),
+    'auto-pin retry: only a proven-uncommitted 409 may retry; an ambiguous failure stops before it can re-pin')
+
+  const seen = []
+  const archived = await archiveAndSettle({ id: 's9' }, {
+    write: async () => {}, forget: sid => seen.push('forget:' + sid),
+    notify: n => seen.push('notify:' + n.kind), notifyError: () => seen.push('error'),
+  })
+  const refused = await archiveAndSettle({ id: 's9' }, {
+    write: async () => { throw new Error('409: revision_conflict') }, forget: sid => seen.push('forget:' + sid),
+    notify: n => seen.push('notify:' + n.kind), notifyError: () => seen.push('error'),
+  })
+  assert(archived === 'archived' && refused === 'failed' && seen.join('|') === 'forget:s9|notify:success|error',
+    'archive: placement is forgotten only after the backend acks; a refused write keeps it')
 }
