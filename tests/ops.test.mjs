@@ -1695,9 +1695,18 @@ if (FULL) {
     'fence identity: only exists===true and non-negative safe-integer counters fence a write')
   assert(refuses({ exists: false, runtime_revision: 4 }) && refuses({ exists: true, runtime_revision: 1.5 }) && refuses(null),
     'fence identity: a missing session or a non-integer revision refuses')
+  const floor = fenceIdentityFrom({ exists: true, runtime_revision: 0, runtime_generation: 0 }, 'rq0')
+  assert(floor.expected_revision === 0 && floor.expected_generation === 0,
+    'fence identity: zero counters are the valid floor — a fresh session fences at zero instead of refusing')
+  assert(refuses({ exists: true, runtime_revision: 2 ** 53, runtime_generation: 1 }),
+    'fence identity: an unsafe-integer counter refuses; a count that cannot round-trip cannot fence')
   assert(isUnroutedSnapshot(new Error('No such API endpoint: GET /api/sessions/s/mutation-snapshot'))
     && !isUnroutedSnapshot(new Error('404: {"detail":"not_found"}')),
     'unrouted snapshot: only a missing route counts, not a missing session')
+  assert(isUnroutedSnapshot(new Error('The endpoint is likely missing on this backend'))
+    && isUnroutedSnapshot('404: cannot GET /api/sessions/s1/mutation-snapshot (headless backend)')
+    && isUnroutedSnapshot('No such API endpoint: GET /api/sessions/s1/mutation-snapshot'),
+    'unrouted snapshot: every route-missing shape falls back, including a bare thrown string')
 
   const bridge = snapshot => {
     const calls = []
@@ -1756,6 +1765,9 @@ if (FULL) {
   assert(retrySafeWriteError(new Error('409: revision_conflict')) && retrySafeWriteError({ message: 'stale_generation' })
     && !retrySafeWriteError(new Error('offline')) && !retrySafeWriteError(new Error('This Desktop build has no API bridge')),
     'auto-pin retry: only a proven-uncommitted 409 may retry; an ambiguous failure stops before it can re-pin')
+  assert(retrySafeWriteError({ message: '409: rev_conflict' }) && retrySafeWriteError({ message: 'REVISION_CONFLICT' })
+    && !retrySafeWriteError(undefined) && !retrySafeWriteError({}),
+    'auto-pin retry: the short rev_conflict code and any casing classify retry-safe; a nullish error never does')
 
   const seen = []
   const archived = await archiveAndSettle({ id: 's9' }, {

@@ -5,6 +5,9 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 
 ## Unreleased
 
+### Tests
+- Pin the fenced-write classifiers' remaining branches (full-only witnesses, est-f189f): every route-missing shape falls back to the bare PATCH — including the `endpoint is likely missing` phrasing and a bare thrown string; zero snapshot counters fence as the valid floor while an unsafe-integer (> 2^53-1) counter refuses; the short `rev_conflict` code and any casing retry-classify, and a nullish error never does. +4 asserts → catalog 381 / full 452; the AGENTS.md literal rides the same commit.
+
 ## [0.1.19] - 2026-12-05
 
 Test-gain + hardening release: fenced session writes in the full build (#116), chat rows adopt core's sidebar row look (#117), three test-pinning sweeps (#112/#113, #115, #118) and a CI repin to HERMES_PIN v0.23.6 (#109). Gates at this release: suite 381 ok catalog / 448 ok full, 0 failures, `node tests/build.test.mjs` PASS all tests, `node tests/install-local.test.mjs` ok, `node scripts/sdk-contract.mjs` OK (35 imports + 9 host paths resolved at a6d60eda), `node scripts/build.mjs` byte-current (bundle diff-empty), `hermes plugins validate` clean (rc=0); CI `gates` + `pr-compliance` green at the exact head.
