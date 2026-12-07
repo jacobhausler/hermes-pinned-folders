@@ -7,6 +7,7 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 
 ### Tests
 - Pin the fenced-write classifiers' remaining branches (full-only witnesses, est-f189f): every route-missing shape falls back to the bare PATCH — including the `endpoint is likely missing` phrasing and a bare thrown string; zero snapshot counters fence as the valid floor while an unsafe-integer (> 2^53-1) counter refuses; the short `rev_conflict` code and any casing retry-classify, and a nullish error never does. +4 asserts → catalog 381 / full 452; the AGENTS.md literal rides the same commit.
+- Pin `parseRowMeta`'s unpinned fallbacks (both builds, est-ix2mm): readable JSON that is not an array (`'5'`, `'{}'`) falls back to the core default, a JSON-quoted Simple mode (`'"simple"'` — core localStorage carries the JSON-encoded value) pins the default while the raw list is ignored, and mode equality is case-exact (`'SIMPLE'` is not Simple). +1 assert → catalog 382 / full 453; the AGENTS.md Commands literals ride the same commit.
 
 ## [0.1.19] - 2026-12-05
 

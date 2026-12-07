@@ -1659,6 +1659,9 @@ if (FULL) {
   assert(parseRowMeta('["tokens","updated","bogus"]', null).join() === 'tokens,updated' && parseRowMeta('{', null).join() === 'preview,updated'
     && parseRowMeta(null, null).join() === 'preview,updated' && parseRowMeta('["tokens"]', 'simple').join() === 'preview,updated',
     'row meta: known choices only, core default on unreadable data or in Simple mode')
+  assert(parseRowMeta('5', null).join() === 'preview,updated' && parseRowMeta('{}', null).join() === 'preview,updated'
+    && parseRowMeta('["tokens"]', '"simple"').join() === 'preview,updated' && parseRowMeta('["updated"]', 'SIMPLE').join() === 'updated',
+    'row meta: readable JSON that is not an array falls back; a JSON-quoted Simple mode pins the default; casing is not Simple')
   assert(profileChipOf('truthset', ['updated'], true).initial === 't' && profileChipOf('truthset', ['profile'], false).key === 'truthset',
     'profile chip: a named profile shows in the all-profiles view or when the Show menu asks for it')
   assert(profileChipOf('default', ['profile'], true) === null && profileChipOf(null, ['profile'], true) === null && profileChipOf('truthset', ['updated'], false) === null,
