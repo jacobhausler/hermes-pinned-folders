@@ -26,3 +26,9 @@ credited to the reporter unless you ask otherwise.
 The hermes-pinned-folders issue chooser (.github/ISSUE_TEMPLATE/config.yml)
 links security reports to this document; public issues carry no security
 section.
+
+## Reporting and release gates (hermes-pinned-folders)
+
+When reporting, name which build you run — catalog `desktop/plugin.js` or full
+`full/plugin.js`. The newest `vX.Y.Z` tag is also the commit the Hermes plugin
+catalog entry pins.
