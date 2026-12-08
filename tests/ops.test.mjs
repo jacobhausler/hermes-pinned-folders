@@ -1749,6 +1749,24 @@ if (FULL) {
   assert(emptyErr && emptyBody.calls.length === 1 && !emptyBody.calls.some(c => c.method === 'PATCH'),
     'fenced patch: a successful-but-empty snapshot is not route proof and sends no PATCH')
 
+  // An active connection must travel on BOTH legs: the snapshot read is scoped
+  // to the same connection the PATCH will land in, or the fence counters fence
+  // a row the write never touches. A profile-less row leaks no profile key.
+  const conn = bridge(() => ({ exists: true, runtime_revision: 9, runtime_generation: 3 }))
+  globalThis.__pfHost.activeConnectionId = () => 'c9'
+  try {
+    await fencedPatch({ id: 's1' }, { archived: true }, 'rq3', conn)
+  } finally {
+    delete globalThis.__pfHost.activeConnectionId
+  }
+  const [connRead, connWrite] = conn.calls
+  assert(connRead.connectionId === 'c9' && connWrite.connectionId === 'c9'
+    && connRead.path === '/api/sessions/s1/mutation-snapshot' && !('profile' in connRead)
+    && connWrite.body.archived === true && connWrite.body.request_id === 'rq3'
+    && connWrite.body.expected_revision === 9 && connWrite.body.expected_generation === 3
+    && !('profile' in connWrite.body),
+    'fenced patch: an active connection scopes both the snapshot read and the PATCH')
+
   const lostAckCalls = []
   const lostAck = { api: async opts => {
     lostAckCalls.push(opts)
