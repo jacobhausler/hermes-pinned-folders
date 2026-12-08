@@ -4,7 +4,7 @@
 
 Please report security problems privately, not in a public issue. Use GitHub's
 private vulnerability reporting:
-[Report a vulnerability](https://github.com/jacobhausler/hermes-pinned-folders/security/advisories/new).
+[Report a vulnerability](../../security/advisories/new).
 GitHub routes it privately to the maintainers.
 
 Include the plugin version (`plugin.yaml` `version`), your Hermes version
@@ -13,7 +13,7 @@ Include the plugin version (`plugin.yaml` `version`), your Hermes version
 ## Supported versions
 
 Only the latest release gets security fixes: the newest `vX.Y.Z` tag on
-[Releases](https://github.com/jacobhausler/hermes-pinned-folders/releases). Older tags are
+[Releases](../../releases). Older tags are
 not patched retroactively; update to the latest release.
 
 ## What to expect
