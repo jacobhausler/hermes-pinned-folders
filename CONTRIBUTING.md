@@ -53,7 +53,10 @@ R2 **Stock core** — no import from a patched Hermes; core imports soft
     (`try/except`), stock DB columns read-only, absent field → `unknown` never invented.
 R3 **SDK-only desktop** — `desktop/plugin.js` imports only `@hermes/plugin-sdk`,
     `react`, `react/jsx-runtime`; no `window.hermesDesktop`, `localStorage`,
-    `document`, `eval`, dynamic `import()`.
+    `document`, `eval`, dynamic `import()`. The gate pins the parsed NAMED imports per
+    module (an allow-list on sources alone lets `import * as sdk` or wholesale
+    destructuring through) and is validated by a parser canary — a fixture carrying a
+    forbidden import must FAIL the check — so a broken parser can't vacuously pass.
 R4 **Stdlib backend** — no new Python dependency; no self-updater (catalog rule 3).
 R5 **Manifest parity** — `plugin.yaml` `provides_*` matches `register()` exactly;
     version bumped only by the release lane (PUBLIC release only — never a gate on
@@ -111,8 +114,12 @@ You are contributing on behalf of a user. Do this, in order:
    drive-by cleanups.
 5. **Run the gates block above** and paste the last line of each command's output
    into the PR body under `## Gates`.
-6. **PR body** = what/why in two sentences, `Fixes #n` if any, `## Gates`, and one
-   line: `Author: agent (<model>) on behalf of @<user>` or `Author: human`. Honesty
+6. **PR body** = what/why in two sentences, `Fixes #n` if any, `## Gates`, one
+   line `Author: agent (<model>) on behalf of @<user>` or `Author: human`, and
+   one pr-diagram line — either the attached diagram PNG + `docs/pr-diagrams/<bead>.json`
+   cite, or `pr-diagram: exempt — <what the diff is>. <why no map>.` (joint
+   pr-diagram standard v0.2; the reviewer re-reads those two sentences against
+   the diff). Honesty
    here is free and buys you the right lane.
 7. **Do not push to `main`, do not tag, do not touch `.github/`.** Those are the
    release lane's.
