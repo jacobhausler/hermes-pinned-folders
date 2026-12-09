@@ -5,6 +5,13 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 
 ## Unreleased
 
+## [0.1.20] - 2026-12-09
+
+Test-gain + standards release: four test-pinning sweeps (#120, #121, #122, #124) and the shared CONTRIBUTING/SECURITY core across the plugin repos (#123). Gates at this release: suite 382 ok catalog / 456 ok full, 0 failures, `node tests/build.test.mjs` PASS, `node tests/install-local.test.mjs` ok, `node scripts/build.mjs` byte-current (bundle diff-empty), `hermes plugins validate` clean (rc=0); CI `gates` + `pr-compliance` green at the exact head, incl. `node scripts/sdk-contract.mjs` OK at `HERMES_PIN` a6d60eda.
+
+### Docs
+- CONTRIBUTING.md and SECURITY.md now carry the shared core used across the four plugin repos, with this repo's own policy kept verbatim in its exempt sections; SECURITY.md directs reports to GitHub private vulnerability reporting, and that route was verified enabled (API readback `enabled=true`) (#123, @jacobhausler)
+
 ### Tests
 - Pin the fenced-write classifiers' remaining branches (full-only witnesses, est-f189f): every route-missing shape falls back to the bare PATCH — including the `endpoint is likely missing` phrasing and a bare thrown string; zero snapshot counters fence as the valid floor while an unsafe-integer (> 2^53-1) counter refuses; the short `rev_conflict` code and any casing retry-classify, and a nullish error never does. +4 asserts → catalog 381 / full 452; the AGENTS.md literal rides the same commit.
 - Pin `parseRowMeta`'s unpinned fallbacks (both builds, est-ix2mm): readable JSON that is not an array (`'5'`, `'{}'`) falls back to the core default, a JSON-quoted Simple mode (`'"simple"'` — core localStorage carries the JSON-encoded value) pins the default while the raw list is ignored, and mode equality is case-exact (`'SIMPLE'` is not Simple). +1 assert → catalog 382 / full 453; the AGENTS.md Commands literals ride the same commit.
@@ -296,6 +303,7 @@ which uses only the SDK.
 - repo-admin standard: path-scoped CI `gates` check, CONTRIBUTING with the review
   checklist, PR template (#2, @jacobhausler)
 
+[0.1.20]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.20
 [0.1.19]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.19
 [0.1.18]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.18
 [0.1.17]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.17
