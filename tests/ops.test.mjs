@@ -141,6 +141,31 @@ if (FULL) {
     assert(once === 2 && writes.length === 2 && scrubCorePins(s, new Set(['b'])) === 0 && writes.length === 2 && JSON.stringify([...m.entries()]) === post,
       'idempotent re-scrub: second pass counts 0, set-writes nothing, every value byte-identical to post-first-scrub')
   }
+  {
+    // Storage shrunk mid-iteration (cross-tab race): key(i) returns null for an
+    // out-of-range index, and a sibling tab can drop one pair between reading
+    // `length` and calling key(i). The hole must be stepped over — the optional
+    // chain on `key?.startsWith` is load-bearing: dot it and a TypeError kills
+    // the scrub inside unpinRow's scrubTombstones catch{} — while the two
+    // surviving real pin keys still scrub. est-b5ngk.
+    const entries = [['hermes.desktop.pinnedSessions', JSON.stringify(['a', 'b'])],
+                     ['hermes.desktop.pinnedSessions.remote.desk', JSON.stringify(['b', 'c'])]]
+    const m = new Map(entries)
+    const holes = [entries[0][0], null, entries[1][0]]
+    const s = { get length() { return holes.length }, key: i => holes[i], getItem: k => m.get(k) ?? null, setItem: (k, v) => m.set(k, v) }
+    assert(scrubCorePins(s, new Set(['b'])) === 2
+      && m.get('hermes.desktop.pinnedSessions') === '["a"]' && m.get('hermes.desktop.pinnedSessions.remote.desk') === '["c"]',
+      'storage shrunk mid-iteration: a null key reads as a hole — skipped without crashing, both surviving pin keys scrubbed')
+  }
+  {
+    // A stored literal-null value: the storage facade (like real localStorage for
+    // a vanished pair) hands back JS null; JSON.parse coerces its argument to the
+    // string 'null' and parses to null, so the non-array guard refuses. Same
+    // branch as '{}' and 42, distinct coercion shape — its own witness. est-b5ngk.
+    const [m, s, writes] = scrubStub([['hermes.desktop.pinnedSessions', null]])
+    assert(scrubCorePins(s, new Set(['b'])) === 0 && !writes.length && m.get('hermes.desktop.pinnedSessions') === null,
+      'literal-null core-pin value: JSON.parse coerces to null, the non-array skip counts 0, raw value untouched')
+  }
 
   const now = 1_800_000_000_000, sec = now / 1000
   assert(isFreshUserChat({ source: 'desktop', started_at: sec - 2 }, now), 'fresh desktop chat auto-pins')
