@@ -1861,6 +1861,44 @@ if (FULL) {
   assert(/const archiveRow = row => paneArchiveAction\(row,/.test(src),
     'archive menu: the pane wires Archive through paneArchiveAction — no second door')
 
+  // The pane's default write door (nightly census 2026-12-10, est-4230v): the
+  // production archiveRow above OMITS `write`, so the shipped archive path rides
+  // archiveAndSettle's default parameter -> patchSession's fenced PATCH. Every
+  // paneArchiveAction witness so far injected its own write; restore the default
+  // to a no-op and all of them stay green while the real menu stops talking to
+  // the backend. This block drives the undefaulted real door through the bridge.
+  {
+    const winPrev = globalThis.window
+    const defPatches = []
+    globalThis.window = {
+      hermesDesktop: { api: fenced(async opts => { defPatches.push(opts) }) },
+      localStorage: { length: 0, key: () => null, getItem: () => null, setItem: () => {} }
+    }
+    try {
+      const menu = []
+      const out = await mod.paneArchiveAction({ id: 's9', profile: 'p2' }, {
+        drop: id => menu.push('drop:' + id), forget: id => menu.push('forget:' + id),
+        notify: n => menu.push('notify:' + n.kind), notifyError: () => menu.push('error'),
+      })()
+      const patch = defPatches.find(c => c.method === 'PATCH')
+      assert(out === 'archived' && menu.join('|') === 'drop:s9|forget:s9|notify:success'
+        && patch?.path === '/api/sessions/s9' && patch.body.archived === true && patch.body.profile === 'p2'
+        && typeof patch.body.request_id === 'string' && patch.body.expected_revision === 1 && patch.body.expected_generation === 0,
+        'archive default write: a row without an injected write PATCHes archived:true through the fence identity')
+      defPatches.length = 0
+      globalThis.window.hermesDesktop.api = fenced(async () => { throw new Error('patch boom') })
+      const menu2 = []
+      const outFail = await mod.paneArchiveAction({ id: 's9' }, {
+        drop: id => menu2.push('drop:' + id), forget: id => menu2.push('forget:' + id),
+        notify: n => menu2.push('notify:' + n.kind), notifyError: () => menu2.push('error'),
+      })()
+      assert(outFail === 'failed' && menu2.join('|') === 'error' && defPatches.length === 0,
+        'archive default write: a refused PATCH keeps the placement and routes the error — same ack rule, real door')
+    } finally {
+      if (winPrev) globalThis.window = winPrev; else delete globalThis.window
+    }
+  }
+
   // The registered composer middleware (reviewer blocker R6-1): a pin whose
   // answer was lost committed server-side; the user unpinned while it was dark.
   // The loop must STOP at one PATCH and tell — a second write would silently
