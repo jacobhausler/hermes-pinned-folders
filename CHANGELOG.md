@@ -5,6 +5,9 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 
 ## Unreleased
 
+### Tests
+- Pin `paneArchiveAction`'s default write door (full-only witnesses, est-4230v): the production `archiveRow` omits `write`, so the shipped archive path rides `archiveAndSettle`'s default parameter — no-op the default and every injected-write witness stays green while the real menu stops talking to the backend. The new block drives the real door through the stub bridge: the fenced PATCH lands on `/api/sessions/<id>` with `archived:true`, the owning profile and the snapshot's fence identity, ack-ordered drop/forget/notify; a refused PATCH routes `failed` + notifyError only and keeps the placement. +2 asserts → full 458 (catalog 382); the AGENTS.md Commands literal rides the same commit.
+
 ## [0.1.20] - 2026-12-09
 
 Test-gain + standards release: four test-pinning sweeps (#120, #121, #122, #124) and the shared CONTRIBUTING/SECURITY core across the plugin repos (#123). Gates at this release: suite 382 ok catalog / 456 ok full, 0 failures, `node tests/build.test.mjs` PASS, `node tests/install-local.test.mjs` ok, `node scripts/build.mjs` byte-current (bundle diff-empty), `hermes plugins validate` clean (rc=0); CI `gates` + `pr-compliance` green at the exact head, incl. `node scripts/sdk-contract.mjs` OK at `HERMES_PIN` a6d60eda.
