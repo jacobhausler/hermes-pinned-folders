@@ -52,6 +52,20 @@ assert(Object.keys(t.placed).length === 0, 'deleting top folder returns chats to
 assert(ops.rename(ops.addFolder(t,null,'x','z'),'z','  ').folders[0].name === 'x', 'blank rename ignored')
 assert(plugin.id === 'pinned-folders' && typeof plugin.register === 'function', 'plugin shape')
 
+{
+  const tree = { ...t, placed: { old: 'work', neighbor: 'work' }, order: ['left', 'old', 'neighbor'] }
+  const rows = [{ id: 'tip', _lineage_root_id: 'root', _lineage_ids: ['root', 'old', 'tip'] }, { id: 'neighbor' }]
+  const moved = mod.followPinnedLineages(tree, rows)
+  assert(moved.order.join() === 'left,tip,neighbor', 'a continuation takes the exact manual pin slot')
+  assert(moved.placed.tip === 'work' && !('old' in moved.placed), 'a continuation keeps its predecessor folder, not Unsorted')
+  assert(mod.followPinnedLineages(moved, rows) === moved, 'lineage migration does not rewrite a settled layout')
+  assert(mod.followPinnedLineages(tree, [...rows, { id: 'old' }]) === tree, 'an alias that is another live row cannot steal its layout')
+  assert(mod.followPinnedLineages(tree, [...rows, { id: 'unrelated', _lineage_ids: ['old', 'unrelated'] }]) === tree, 'ambiguous profile aliases leave layout unchanged')
+  const explicit = { ...tree, placed: { ...tree.placed, tip: 'new-folder' }, order: [...tree.order, 'tip'] }
+  const preserved = mod.followPinnedLineages(explicit, rows)
+  assert(preserved.placed.tip === 'new-folder' && preserved.order.join() === 'left,neighbor,tip', 'newer live placement wins over older aliases')
+}
+
 // Tree helpers: ancestorsOf / isDescendant / folderOf edge cases.
 {
   let th = { folders: [], placed: {}, order: [], collapsed: {} }
