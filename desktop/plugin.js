@@ -520,6 +520,41 @@ export function mutateTree(key, fn) {
   emit({ type: 'tree', key, tree: next })
 }
 
+// Move older stored IDs to the single live pinned row named by the backend's
+// compression lineage. Layout keys remain stored IDs; no pin flags are changed.
+export function followPinnedLineages(tree, rows) {
+  const live = new Set(rows.map(row => row.id))
+  const owners = new Map()
+  const aliasesFor = row => [...new Set([row._lineage_root_id, ...(row._lineage_ids ?? [])])].filter(id => id && !live.has(id))
+  for (const row of rows) {
+    for (const id of aliasesFor(row)) {
+      owners.set(id, owners.has(id) ? null : row.id)
+    }
+  }
+  const moved = new Map()
+  const placed = { ...tree.placed }
+  const ordered = new Set(tree.order)
+  for (const row of rows) {
+    const aliases = aliasesFor(row).filter(id => owners.get(id) === row.id && (Object.hasOwn(placed, id) || ordered.has(id)))
+    if (!aliases.length) continue
+    // A placement already saved for the tip wins over older copies.
+    if (!Object.hasOwn(placed, row.id)) {
+      const newest = aliases.findLast(id => Object.hasOwn(placed, id))
+      if (newest) placed[row.id] = placed[newest]
+    }
+    for (const id of aliases) {
+      delete placed[id]
+      moved.set(id, row.id)
+    }
+  }
+  if (!moved.size) return tree
+  const order = [...new Set(tree.order.flatMap(id => {
+    const target = moved.get(id)
+    return !target ? [id] : ordered.has(target) ? [] : [target]
+  }))]
+  return { ...tree, placed, order }
+}
+
 function usePinnedRows(scope) {
   const [state, setState] = useState({ rows: null, error: null })
   const refresh = useRef(() => {})
@@ -540,7 +575,10 @@ function usePinnedRows(scope) {
           seen.add(s.id)
           return true
         })
-        if (alive) setState({ rows, error: null })
+        if (alive) {
+          mutateTree(scope, t => followPinnedLineages(t, (res?.sessions || []).filter(s => s.pinned)))
+          setState({ rows, error: null })
+        }
         fresh = rows
       } catch (err) {
         if (alive) setState(prev => ({ rows: prev.rows, error: String(err?.message || err) }))
