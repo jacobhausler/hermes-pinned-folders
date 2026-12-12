@@ -1276,10 +1276,19 @@ if (FULL) {
   let storeErr = null
   try { mutateTree(tk, t => ({ ...t, order: [...t.order, 'boom'] })) } catch (e) { storeErr = e }
   failStore = false
-  offBus()
   assert(storeErr !== null && storeErr.message === 'storage down', 'mutateTree: a storage failure propagates out of the write door, never swallowed')
   assert(mem.get(tk) === oldBlob && writes.length === writesBeforeC, 'mutateTree: a failed write keeps the old blob and records no key')
-  assert(busEvents.filter(e => e.type === 'tree').length === 0, 'mutateTree: a failed write emits no tree event (no phantom commit)')
+
+  // The same bus witness also checks pane cleanup when one listener leaves.
+  const remaining = []
+  const stopRemaining = onBus(ev => remaining.push(ev))
+  mutateTree(tk, t => ({ ...t, order: ['first'] }))
+  offBus()
+  mutateTree(tk, t => ({ ...t, order: ['second'] }))
+  stopRemaining()
+  const treeWrites = events => events.map(ev => ev.type === 'tree' && ev.key === tk ? ev.tree.order.join() : 'unexpected event')
+  assert(treeWrites(busEvents).join('|') === 'first' && treeWrites(remaining).join('|') === 'first|second',
+    'tree bus: no failed-write event; cleanup removes only the departing listener')
 
   // markJudged: appends, dropping blanks and ids already judged.
   mem.set('autoJudged', ['seed'])
