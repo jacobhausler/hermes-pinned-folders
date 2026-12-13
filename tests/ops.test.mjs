@@ -1775,8 +1775,11 @@ if (FULL) {
   const floor = fenceIdentityFrom({ exists: true, runtime_revision: 0, runtime_generation: 0 }, 'rq0')
   assert(floor.expected_revision === 0 && floor.expected_generation === 0,
     'fence identity: zero counters are the valid floor — a fresh session fences at zero instead of refusing')
-  assert(refuses({ exists: true, runtime_revision: 2 ** 53, runtime_generation: 1 }),
-    'fence identity: an unsafe-integer counter refuses; a count that cannot round-trip cannot fence')
+  assert(refuses({ exists: true, runtime_revision: 2 ** 53, runtime_generation: 1 })
+    && refuses({ exists: true, runtime_revision: 4, runtime_generation: 2 ** 53 })
+    && refuses({ exists: true, runtime_revision: 4, runtime_generation: -1 })
+    && refuses({ exists: true, runtime_revision: 4, runtime_generation: 1.5 }),
+    'fence identity: an unsafe-integer, negative or fractional counter refuses on either axis; a count that cannot round-trip cannot fence')
   assert(isUnroutedSnapshot(new Error('No such API endpoint: GET /api/sessions/s/mutation-snapshot'))
     && !isUnroutedSnapshot(new Error('404: {"detail":"not_found"}')),
     'unrouted snapshot: only a missing route counts, not a missing session')
