@@ -1,0 +1,40 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Keep a pinned chat's folder and manual slot across compression",
+    "subtitle": "Compression rotates the stored session id. The layout was keyed by the old id, so the pin lost its folder and its manual position on the next refresh.",
+    "quality_profile": "standard",
+    "output": "est-p8t51.html"
+  },
+  "lanes": [
+    {"id": "old", "label": "OLD: layout keyed by the pre-compression session id", "variant": "exception"},
+    {"id": "shared", "label": "Shared: one pinned chat, two ids after compression"},
+    {"id": "new", "label": "NEW: lineage aliases migrate the layout to the live tip"}
+  ],
+  "nodes": [
+    {"id": "chat", "lane": "shared", "col": 0, "type": "frontend", "label": "Pinned chat", "sublabel": "folder Work, manual slot 2", "width": 200},
+    {"id": "compress", "lane": "shared", "col": 1, "type": "backend", "label": "Compression rotates the id", "sublabel": "A becomes tip T, aliases kept", "width": 220},
+
+    {"id": "refresh", "lane": "old", "col": 1, "type": "backend", "label": "usePinnedRows refresh", "sublabel": "rows re-read, tree untouched", "width": 210},
+    {"id": "rawkey", "lane": "old", "col": 2, "type": "security", "label": "placed / order keyed by raw id", "sublabel": "T has no entry, A is stale", "tag": "root cause", "width": 230},
+    {"id": "lost", "lane": "old", "col": 3, "type": "frontend", "label": "Folder and slot lost", "sublabel": "row renders in Unsorted, last", "width": 220},
+
+    {"id": "follow", "lane": "new", "col": 1, "type": "backend", "label": "followPinnedLineages(tree, rows)", "sublabel": "new export, every refresh", "width": 240},
+    {"id": "owned", "lane": "new", "col": 2, "type": "security", "label": "alias owned by one live row", "sublabel": "ambiguous or live elsewhere: unchanged", "width": 250},
+    {"id": "migrate", "lane": "new", "col": 3, "type": "database", "label": "placed[T] = placed[A], order A to T", "sublabel": "saved T wins, stale key deleted", "width": 260},
+    {"id": "kept", "lane": "new", "col": 4, "type": "frontend", "label": "Folder and slot kept", "sublabel": "settled tree returned by identity", "width": 230}
+  ],
+  "edges": [
+    {"id": "s1", "from": "chat", "to": "compress", "label": "compression rotates"},
+
+    {"id": "o1", "from": "compress", "to": "refresh", "label": "listing returns tip T"},
+    {"id": "o2", "from": "refresh", "to": "rawkey", "label": "row keyed by T"},
+    {"id": "o3", "from": "rawkey", "to": "lost", "label": "no placement for T"},
+
+    {"id": "n1", "from": "compress", "to": "follow", "label": "aliases ride the row"},
+    {"id": "n2", "from": "follow", "to": "owned", "label": "alias not live"},
+    {"id": "n3", "from": "owned", "to": "migrate", "label": "carries placed or order"},
+    {"id": "n4", "from": "migrate", "to": "kept", "label": "one moved key"}
+  ]
+}
