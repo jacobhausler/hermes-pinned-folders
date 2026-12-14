@@ -693,7 +693,7 @@ export async function unpinAndReconcile(row, { sessionsHost = host, refresh, for
 // ── shared tree state (pane + auto-pin write through one door) ───────────────
 
 const bus = new Set()
-const onBus = fn => (bus.add(fn), () => bus.delete(fn))
+export const onBus = fn => (bus.add(fn), () => bus.delete(fn))
 const emit = ev => bus.forEach(fn => { try { fn(ev) } catch {} })
 const treeKey = connectionId => 'tree.' + (connectionId || 'local')
 const loadTree = key => normalize(store.get(key, null))

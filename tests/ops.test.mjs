@@ -1219,7 +1219,7 @@ if (!FULL) {
 // markJudged are only testable once the plugin is registered. Stub the globals
 // register() reaches (DOM for the hide-core observer, host for focus tracking)
 // and hand it a Map-backed storage, then exercise the write paths behaviourally.
-const { mutateTree, markJudged } = mod
+const { mutateTree, markJudged, onBus } = mod
 if (FULL) {
   globalThis.document = { hidden: false, body: {}, querySelectorAll: () => [] }
   globalThis.MutationObserver = class { observe() {} disconnect() {} }
@@ -1229,13 +1229,14 @@ if (FULL) {
 
   const mem = new Map([['autoJudged', []]])
   const writes = []
+  let failStore = false // when set, the storage stub throws before recording (mutateTree failure witness)
   const registered = []
   const disposed = []
   const CONN = 'conn-9'
   plugin.register({
     storage: {
       get: (k, d) => (mem.has(k) ? mem.get(k) : d),
-      set: (k, v) => { writes.push(k); mem.set(k, v) },
+      set: (k, v) => { if (failStore) throw new Error('storage down'); writes.push(k); mem.set(k, v) },
       remove: k => { mem.delete(k) }
     },
     os: { writeText: () => {} },
@@ -1254,6 +1255,54 @@ if (FULL) {
   const same = before + 1
   mutateTree(tk, t => t)
   assert(writes.length === same, 'mutateTree skips the write when the mutation returns the same tree')
+
+  // mutateTree: a corrupt on-disk blob never reaches the mutation (loadTree
+  // normalizes on read) and the door persists fn's return VERBATIM — the
+  // stored object is fn's, not a re-normalized copy. est-260xg.
+  mem.set(tk, { folders: 'nope' })
+  const nextA = { folders: [{ id: 'a', name: 'A', parent: null }], placed: {}, order: ['s1'], collapsed: {}, foldersOrdered: true, view: { ...DEFAULT_VIEW } }
+  let prevA = null
+  mutateTree(tk, t => { prevA = t; return nextA })
+  assert(prevA.folders.length === 0 && Object.keys(prevA.placed).length === 0 && prevA.order.length === 0 &&
+    Object.keys(prevA.collapsed).length === 0 && prevA.foldersOrdered === true &&
+    JSON.stringify(prevA.view) === JSON.stringify(DEFAULT_VIEW),
+    'mutateTree: a corrupt blob ({folders:"nope"}) reaches the mutation as the normalize() empty shape, junk stripped, view defaulted')
+  assert(mem.get(tk) === nextA, 'mutateTree: persists fn\'s return verbatim (identity), not a re-normalized copy')
+
+  // mutateTree: the door touches only its own connection's key — another
+  // connection's blob is byte-untouched, and the mutation records one write.
+  const tkB = 'tree.conn-10'
+  mem.set(tkB, { folders: [{ id: 'keep', name: 'Keep', parent: null }], placed: { s9: 'keep' }, order: ['s9'], collapsed: {}, foldersOrdered: true, view: { ...DEFAULT_VIEW } })
+  const sentinelB = JSON.stringify(mem.get(tkB))
+  const writesBeforeB = writes.length
+  mutateTree(tk, t => ({ ...t, order: [...t.order, 's2'] }))
+  assert(JSON.stringify(mem.get(tkB)) === sentinelB, 'mutateTree: a sibling connection\'s blob is byte-identical after this connection\'s mutation (no cross-key write, no read-modify)')
+  assert(writes.length === writesBeforeB + 1 && writes[writesBeforeB] === tk, 'mutateTree: a mutation writes exactly one key — its own tree.<connectionId>')
+
+  // mutateTree: a storage failure propagates out of the door (it is the only
+  // write path — swallowing it would phantom-commit the emit). The old blob
+  // survives, no key is recorded, and the bus sees no tree event.
+  const oldBlob = mem.get(tk)
+  const writesBeforeC = writes.length
+  const busEvents = []
+  const offBus = onBus(ev => busEvents.push(ev))
+  failStore = true
+  let storeErr = null
+  try { mutateTree(tk, t => ({ ...t, order: [...t.order, 'boom'] })) } catch (e) { storeErr = e }
+  failStore = false
+  assert(storeErr !== null && storeErr.message === 'storage down', 'mutateTree: a storage failure propagates out of the write door, never swallowed')
+  assert(mem.get(tk) === oldBlob && writes.length === writesBeforeC, 'mutateTree: a failed write keeps the old blob and records no key')
+
+  // The same bus witness also checks pane cleanup when one listener leaves.
+  const remaining = []
+  const stopRemaining = onBus(ev => remaining.push(ev))
+  mutateTree(tk, t => ({ ...t, order: ['first'] }))
+  offBus()
+  mutateTree(tk, t => ({ ...t, order: ['second'] }))
+  stopRemaining()
+  const treeWrites = events => events.map(ev => ev.type === 'tree' && ev.key === tk ? ev.tree.order.join() : 'unexpected event')
+  assert(treeWrites(busEvents).join('|') === 'first' && treeWrites(remaining).join('|') === 'first|second',
+    'tree bus: no failed-write event; cleanup removes only the departing listener')
 
   // markJudged: appends, dropping blanks and ids already judged.
   mem.set('autoJudged', ['seed'])
@@ -1740,8 +1789,11 @@ if (FULL) {
   const floor = fenceIdentityFrom({ exists: true, runtime_revision: 0, runtime_generation: 0 }, 'rq0')
   assert(floor.expected_revision === 0 && floor.expected_generation === 0,
     'fence identity: zero counters are the valid floor — a fresh session fences at zero instead of refusing')
-  assert(refuses({ exists: true, runtime_revision: 2 ** 53, runtime_generation: 1 }),
-    'fence identity: an unsafe-integer counter refuses; a count that cannot round-trip cannot fence')
+  assert(refuses({ exists: true, runtime_revision: 2 ** 53, runtime_generation: 1 })
+    && refuses({ exists: true, runtime_revision: 4, runtime_generation: 2 ** 53 })
+    && refuses({ exists: true, runtime_revision: 4, runtime_generation: -1 })
+    && refuses({ exists: true, runtime_revision: 4, runtime_generation: 1.5 }),
+    'fence identity: an unsafe-integer, negative or fractional counter refuses on either axis; a count that cannot round-trip cannot fence')
   assert(isUnroutedSnapshot(new Error('No such API endpoint: GET /api/sessions/s/mutation-snapshot'))
     && !isUnroutedSnapshot(new Error('404: {"detail":"not_found"}')),
     'unrouted snapshot: only a missing route counts, not a missing session')
