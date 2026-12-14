@@ -5,6 +5,8 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 
 ## Unreleased
 
+## [0.1.21] - 2026-12-14
+
 ### Fixed
 - Keep a pinned chat's folder and manual slot when compression rotates its session id (#127, @pacmantexas): folder placement and manual order were keyed by the physical session id, so once the core rotated a chat's tip the live row had no `placed` entry and no slot in `order` — the pin survived, the layout did not, and the row fell back to Unsorted at the end. The new exported `followPinnedLineages(tree, rows)` migrates a layout key off the compression lineage aliases (`_lineage_root_id`, `_lineage_ids`) onto the live row, called from `usePinnedRows` on every refresh: an alias that is itself a live row, or that two live rows both claim, is left untouched; a placement already saved for the tip wins over the older alias; a settled layout returns the same tree by identity. +6 asserts → catalog 388 / full 471. Carrier: `docs/pr-diagrams/est-p8t51.png`.
 
@@ -312,6 +314,7 @@ which uses only the SDK.
 - repo-admin standard: path-scoped CI `gates` check, CONTRIBUTING with the review
   checklist, PR template (#2, @jacobhausler)
 
+[0.1.21]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.21
 [0.1.20]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.20
 [0.1.19]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.19
 [0.1.18]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.18
