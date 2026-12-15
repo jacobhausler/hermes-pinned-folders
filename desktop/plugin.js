@@ -524,25 +524,24 @@ export function mutateTree(key, fn) {
 // compression lineage. Layout keys remain stored IDs; no pin flags are changed.
 export function followPinnedLineages(tree, rows) {
   const live = new Set(rows.map(row => row.id))
+  // One alias read per row — the owner pass and the migrate pass both need it: [row, aliases] pairs.
+  const rowsAliases = rows.map(row => [row, [...new Set([row._lineage_root_id, ...(row._lineage_ids ?? [])])].filter(id => id && !live.has(id))])
   const owners = new Map()
-  const aliasesFor = row => [...new Set([row._lineage_root_id, ...(row._lineage_ids ?? [])])].filter(id => id && !live.has(id))
-  for (const row of rows) {
-    for (const id of aliasesFor(row)) {
-      owners.set(id, owners.has(id) ? null : row.id)
-    }
+  for (const [row, aliases] of rowsAliases) {
+    for (const id of aliases) owners.set(id, owners.has(id) ? null : row.id)
   }
   const moved = new Map()
   const placed = { ...tree.placed }
   const ordered = new Set(tree.order)
-  for (const row of rows) {
-    const aliases = aliasesFor(row).filter(id => owners.get(id) === row.id && (Object.hasOwn(placed, id) || ordered.has(id)))
-    if (!aliases.length) continue
+  for (const [row, aliases] of rowsAliases) {
+    const moving = aliases.filter(id => owners.get(id) === row.id && (Object.hasOwn(placed, id) || ordered.has(id)))
+    if (!moving.length) continue
     // A placement already saved for the tip wins over older copies.
     if (!Object.hasOwn(placed, row.id)) {
-      const newest = aliases.findLast(id => Object.hasOwn(placed, id))
+      const newest = moving.findLast(id => Object.hasOwn(placed, id))
       if (newest) placed[row.id] = placed[newest]
     }
-    for (const id of aliases) {
+    for (const id of moving) {
       delete placed[id]
       moved.set(id, row.id)
     }
@@ -576,6 +575,9 @@ function usePinnedRows(scope) {
           return true
         })
         if (alive) {
+          // Deliberately the raw pinned list, not `rows`: a chat just unpinned is still pinned in core (and
+          // tombstoned here) while its layout must still follow the lineage — and `rows` is deduped, which
+          // would change which aliases read as ambiguous.
           mutateTree(scope, t => followPinnedLineages(t, (res?.sessions || []).filter(s => s.pinned)))
           setState({ rows, error: null })
         }

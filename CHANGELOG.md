@@ -5,6 +5,9 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 
 ## Unreleased
 
+### Changed
+- `followPinnedLineages` reads each row's lineage aliases once instead of twice (zap review nit on #127, est-re4bp): the owner pass and the migrate pass now share one `[row, aliases]` pair list, so the per-row `Set`/`filter` work is halved and the two passes cannot drift; net −2 code lines. The `usePinnedRows` call site now states why it feeds the raw pinned list rather than the deduped, tombstone-filtered `rows`: a chat just unpinned is still pinned in core while its layout must still follow the lineage. No assert change → catalog 388 / full 471, 0 fail.
+
 ## [0.1.21] - 2026-12-14
 
 ### Fixed
