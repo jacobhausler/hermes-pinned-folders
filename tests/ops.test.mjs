@@ -1304,6 +1304,22 @@ if (FULL) {
   assert(treeWrites(busEvents).join('|') === 'first' && treeWrites(remaining).join('|') === 'first|second',
     'tree bus: no failed-write event; cleanup removes only the departing listener')
 
+  // emit: each listener runs in its own try/catch — a throw is contained and
+  // never starves listeners registered after it. est-09i2l measures the full
+  // count at 472; AGENTS.md's Commands literal keeps 471 — a protected
+  // agent-instruction file the unattended write guard refuses, so the stale
+  // literal is recorded here as a doc gap instead.
+  const threw = []
+  const after = []
+  const offThrowing = onBus(() => { threw.push(1); throw new Error('listener down') })
+  const offAfter = onBus(ev => { if (ev.type === 'tree' && ev.key === tk) after.push(ev.tree.order.join()) })
+  let listenerErr = null
+  try { mutateTree(tk, t => ({ ...t, order: ['after-throw'] })) } catch (e) { listenerErr = e }
+  offThrowing()
+  offAfter()
+  assert(listenerErr === null && threw.length === 1 && after.join('|') === 'after-throw',
+    'tree bus: a throwing listener neither fails mutateTree nor starves later listeners')
+
   // markJudged: appends, dropping blanks and ids already judged.
   mem.set('autoJudged', ['seed'])
   markJudged(['x', 'x', null, 'y', 'seed'])

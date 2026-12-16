@@ -8,6 +8,9 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 ### Changed
 - `followPinnedLineages` reads each row's lineage aliases once instead of twice (zap review nit on #127, est-re4bp): the owner pass and the migrate pass now share one `[row, aliases]` pair list, so the per-row `Set`/`filter` work is halved and the two passes cannot drift; net −2 code lines. The `usePinnedRows` call site now states why it feeds the raw pinned list rather than the deduped, tombstone-filtered `rows`: a chat just unpinned is still pinned in core while its layout must still follow the lineage. No assert change → catalog 388 / full 471, 0 fail.
 
+### Tests
+- Pin emit's per-listener throw isolation on the tree bus (full-only witness, est-09i2l): a listener that throws is contained by emit's per-listener try/catch, so a later-registered listener still receives the tree event and mutateTree returns to its caller; removing the try/catch fails the witness at rc 1 (367 ok before the throw). +1 assert → catalog 388 / full 472; AGENTS.md's Commands literal keeps 471 — the unattended write guard refuses the protected agent-instruction edit, so the stale literal is recorded as a doc gap (test comment names it) rather than routed around.
+
 ## [0.1.21] - 2026-12-14
 
 ### Fixed
