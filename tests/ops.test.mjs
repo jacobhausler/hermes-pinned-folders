@@ -64,6 +64,17 @@ assert(plugin.id === 'pinned-folders' && typeof plugin.register === 'function', 
   const explicit = { ...tree, placed: { ...tree.placed, tip: 'new-folder' }, order: [...tree.order, 'tip'] }
   const preserved = mod.followPinnedLineages(explicit, rows)
   assert(preserved.placed.tip === 'new-folder' && preserved.order.join() === 'left,neighbor,tip', 'newer live placement wins over older aliases')
+  // Two more branches of followPinnedLineages (est-a80n4): a legacy alias that lives ONLY
+  // in the manual order (never placed) still hands its slot to the tip; and when two legacy
+  // aliases both hold placements, the later-listed one wins.
+  // AGENTS.md's Commands literals (388/471) are stale from #134 and stay untouched (protected
+  // agent-instruction file; the unattended write guard refuses it).
+  const orderOnly = { ...tree, placed: {}, order: ['left', 'old', 'neighbor'] }
+  const handed = mod.followPinnedLineages(orderOnly, rows)
+  assert(handed.order.join() === 'left,tip,neighbor' && Object.keys(handed.placed).length === 0, 'an order-only legacy alias hands its manual slot to the tip, with no phantom placement')
+  const twoPlaced = { ...tree, placed: { root: 'old-folder', old: 'work' }, order: ['left', 'old', 'neighbor'] }
+  const later = mod.followPinnedLineages(twoPlaced, rows)
+  assert(later.placed.tip === 'work' && !('root' in later.placed) && !('old' in later.placed) && later.order.join() === 'left,tip,neighbor', 'two placed legacy aliases hand the tip the later-listed alias folder and both aliases are deleted')
 }
 
 // Tree helpers: ancestorsOf / isDescendant / folderOf edge cases.
