@@ -1803,6 +1803,20 @@ if (FULL) {
 // ── fenced session writes: identity, unrouted fallback, refusals (full only) ──
 if (FULL) {
   const { fenceIdentityFrom, isUnroutedSnapshot, fencedPatch, archiveAndSettle, retrySafeWriteError } = mod
+  // Entry refusal: a Desktop build with no API bridge cannot be snapshot-read
+  // or PATCHed, so fencedPatch must reject before touching the bridge. Every
+  // other witness hands in a working bridge and the retry-classify assert only
+  // quotes the message string, so dropping this guard stayed green. AGENTS.md's
+  // Commands literal stays stale — the unattended write guard refuses the
+  // protected agent-instruction file, never route around it.
+  const bridgeErr = async b => {
+    try { await fencedPatch({ id: 's1' }, { title: 'x' }, 'rq', b); return null } catch (e) { return e }
+  }
+  const noApi = await bridgeErr({ calls: [], api: undefined })
+  const noBridge = await bridgeErr(null)
+  assert(noApi?.message === 'This Desktop build has no API bridge'
+    && noBridge?.message === 'This Desktop build has no API bridge',
+    'fenced patch: a bridge without an api refuses before any snapshot read or PATCH')
   const id = fenceIdentityFrom({ exists: true, runtime_revision: 4, runtime_generation: 2 }, 'rq')
   assert(id.request_id === 'rq' && id.expected_revision === 4 && id.expected_generation === 2,
     'fence identity: request id, revision and generation come from the snapshot')
