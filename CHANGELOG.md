@@ -5,6 +5,12 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 
 ## Unreleased
 
+## [0.1.22] - 2026-12-19
+
+### Gates
+- CI fix: the `gates` job ran the full-build test pass as `node "$t" full 2>/dev/null || true`, so a failing full-build assertion still reported green (#133, est-orcj9.573) — the `|| true` is gone and the full pass now fails the job.
+- CI fix: the pr-compliance diagram check now scopes to the PR's own `docs/pr-diagrams/` diff instead of the whole tree (a PNG inherited from main could satisfy it) and honors the C2 exemption token before the C1/C8 branches (#137, est-orcj9.651).
+
 ### Changed
 - `followPinnedLineages` reads each row's lineage aliases once instead of twice (zap review nit on #127, est-re4bp): the owner pass and the migrate pass now share one `[row, aliases]` pair list, so the per-row `Set`/`filter` work is halved and the two passes cannot drift; net −2 code lines. The `usePinnedRows` call site now states why it feeds the raw pinned list rather than the deduped, tombstone-filtered `rows`: a chat just unpinned is still pinned in core while its layout must still follow the lineage. No assert change → catalog 388 / full 471, 0 fail.
 
@@ -322,6 +328,7 @@ which uses only the SDK.
 - repo-admin standard: path-scoped CI `gates` check, CONTRIBUTING with the review
   checklist, PR template (#2, @jacobhausler)
 
+[0.1.22]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.22
 [0.1.21]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.21
 [0.1.20]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.20
 [0.1.19]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.19
