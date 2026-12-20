@@ -1,0 +1,75 @@
+name: pr-compliance
+# Forgejo port of .github/workflows/pr-compliance.yml (est-i3p4y): the same
+# diagram-check gate (owner directive 2026-10-09) on the estate hwci lane,
+# where the repo's CI actually runs (Forgejo is trunk; GitHub is a push
+# mirror). Decision logic matches the GitHub file at v0.1.22 (#137,
+# est-orcj9.651): C2 exemption token honored first; C1 scoped to PNGs ADDED
+# OR MODIFIED in the PR diff (a PNG inherited from main never satisfies it);
+# a diagram-carrying PR must lead its body with a Problem / User-story prose
+# section (C8). Forgejo has no refs/pull/*/merge checkout, so the PR diff is
+# resolved against the fetched base branch tree instead of HEAD^1. Fails
+# closed: workflow error = red = blocked.
+on:
+  pull_request:
+    types: [opened, reopened, synchronize, edited, ready_for_review]
+  workflow_dispatch:
+jobs:
+  diagram-check:
+    runs-on: hwci
+    timeout-minutes: 10
+    env:
+      BODY: ${{ github.event.pull_request.body }}
+    steps:
+      - name: Checkout (exact sha + base, no actions)
+        env:
+          TOKEN: ${{ github.token }}
+          BASE_REF: ${{ github.event.pull_request.base.ref }}
+        run: |
+          set -eu
+          git config --global --add safe.directory "$PWD"
+          git init -q .
+          git remote add origin "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git"
+          AUTH=$(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')
+          git -c http.extraHeader="Authorization: Basic $AUTH" fetch -q --depth=1 origin "$GITHUB_SHA"
+          git checkout -q --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          BASE="${BASE_REF:-${GITHUB_BASE_REF:-}}"
+          if [ -n "$BASE" ]; then
+            git -c http.extraHeader="Authorization: Basic $AUTH" fetch -q --depth=1 origin "$BASE:refs/remotes/origin/base"
+          fi
+
+      - name: diagram or two-claim exemption (standard C1/C2, prose section C8)
+        run: |
+          set -uo pipefail
+          # C2 honored mechanically FIRST (est-orcj9.651): the exemption must
+          # always pass, never be routed into the C1/C8 branch by diagrams
+          # inherited from main.
+          if printf '%s' "$BODY" | grep -qE '^pr-diagram:[[:space:]]*exempt.*\..*\.'; then
+            echo "compliant: two-claim exemption token (C2)"; exit 0
+          fi
+          # C1 scoped to the PR DIFF (est-orcj9.651, PR #133 adversary): a PNG
+          # inherited from main is not this PR's diagram. pull_request diffs
+          # the fetched base branch tree against HEAD; workflow_dispatch (no
+          # PR context) keeps the whole-tree check as a branch smoke test.
+          case "${GITHUB_EVENT_NAME:-}" in
+            pull_request)
+              if git rev-parse --verify -q refs/remotes/origin/base >/dev/null; then
+                pngs=$(git diff --name-only --diff-filter=AM refs/remotes/origin/base HEAD -- docs/pr-diagrams/ | grep '\.png$' || true) ;;
+              else
+                pngs=$(git ls-files 'docs/pr-diagrams/*.png' || true) ;;
+              fi ;;
+            *)
+              pngs=$(git ls-files 'docs/pr-diagrams/*.png' || true) ;;
+          esac
+          if [ -n "$pngs" ]; then
+            # C8 composition law (v0.3, owner directive 2026-10-11 msg
+            # 1558848147726278728): a diagram-carrying PR must lead its
+            # body with a Problem / User-story prose section.
+            if printf '%s' "$BODY" | grep -qiE '^#{1,3}[[:space:]]*(Problem|User[ -]?Story|Story|Why|Context)([:.][[:space:]]|.*)?$|^[[:space:]]*\*\*\s*(Problem|User[ -]?Story|Story|Why|Context)'; then
+              echo "compliant: archify explainer in PR diff + prose header in body (C1/C8)"; exit 0
+            fi
+            echo "::error::diagram present but body lacks a leading '## Problem' or '## User story' prose section (v0.3 C8: reviewers must get the what/why before the canvas — haus-docs rules/pr-diagram-standard.md)"
+            exit 1
+          fi
+          echo "::error::needs a docs/pr-diagrams/*.png ADDED IN THIS PR'S DIFF (tree-inherited PNGs do not count — est-orcj9.651) OR 'pr-diagram: exempt — <what>. <why>.' in the body (haus-docs rules/pr-diagram-standard.md v0.2 C1/C2)"
+          exit 1
