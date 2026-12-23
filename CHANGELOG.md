@@ -5,6 +5,11 @@ All notable changes to this plugin. Versions follow `plugin.yaml`; each release 
 
 ## Unreleased
 
+## [0.1.23] - 2026-12-23
+
+### Gates
+- CI moved to the Forgejo trunk: `.forgejo/workflows/ci.yml` and `.forgejo/workflows/pr-compliance.yml` port the gates to the estate CI lane (same `HERMES_PIN`, the same PR-diff-scoped diagram check); GitHub Actions stays as mirror history (#2, est-i3p4y).
+
 ## [0.1.22] - 2026-12-19
 
 ### Gates
@@ -328,6 +333,7 @@ which uses only the SDK.
 - repo-admin standard: path-scoped CI `gates` check, CONTRIBUTING with the review
   checklist, PR template (#2, @jacobhausler)
 
+[0.1.23]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.23
 [0.1.22]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.22
 [0.1.21]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.21
 [0.1.20]: https://github.com/jacobhausler/hermes-pinned-folders/releases/tag/v0.1.20
